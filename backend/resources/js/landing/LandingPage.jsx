@@ -132,11 +132,18 @@ function BrandMark({ className = 'h-7 w-7' }) {
     );
 }
 
+function formatFileSize(bytes) {
+    if (!bytes || bytes <= 0) return '~4.3 MB';
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function LandingPage({ appName = 'ChuweyDesk', serverHost = 'chuweydesk.chuweydev.io', release = null }) {
     const [activeSolution, setActiveSolution] = useState('support');
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
     const downloadHref = release?.download_url ?? '#download';
+    const downloadName = release?.file ?? undefined;
+    const sizeLabel = formatFileSize(release?.size_bytes);
     const solution = SOLUTIONS[activeSolution];
 
     return (
@@ -176,6 +183,7 @@ export default function LandingPage({ appName = 'ChuweyDesk', serverHost = 'chuw
                         </span>
                         <a
                             href={downloadHref}
+                            download={downloadName}
                             className="inline-flex items-center gap-2 rounded-lg bg-[#2563eb] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_20px_-6px_rgba(37,99,235,0.55)] transition hover:-translate-y-0.5 hover:bg-[#1d4ed8]"
                         >
                             <Download className="h-4 w-4" />
@@ -202,6 +210,7 @@ export default function LandingPage({ appName = 'ChuweyDesk', serverHost = 'chuw
                             <a href="#self-hosted" onClick={() => setMobileMenuOpen(false)}>Self-Hosted</a>
                             <a
                                 href={downloadHref}
+                                download={downloadName}
                                 onClick={() => setMobileMenuOpen(false)}
                                 className="mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#2563eb] px-4 py-2.5 font-semibold text-white"
                             >
@@ -245,6 +254,7 @@ export default function LandingPage({ appName = 'ChuweyDesk', serverHost = 'chuw
                             <div className="mt-9 flex flex-wrap items-center gap-4">
                                 <a
                                     href={downloadHref}
+                                    download={downloadName}
                                     className="inline-flex items-center gap-2.5 rounded-xl bg-[#2563eb] px-7 py-4 text-base font-semibold text-white shadow-[0_14px_30px_-10px_rgba(37,99,235,0.65)] transition hover:-translate-y-0.5 hover:bg-[#1d4ed8]"
                                 >
                                     <Download className="h-5 w-5" />
@@ -266,7 +276,7 @@ export default function LandingPage({ appName = 'ChuweyDesk', serverHost = 'chuw
                                 </span>
                                 <span className="inline-flex items-center gap-1.5">
                                     <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                    ~4.3 MB Signed Installer
+                                    {sizeLabel} Signed Installer
                                 </span>
                                 <span className="inline-flex items-center gap-1.5">
                                     <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -618,10 +628,11 @@ export default function LandingPage({ appName = 'ChuweyDesk', serverHost = 'chuw
                             {release ? (
                                 <a
                                     href={release.download_url}
+                                    download={release.file}
                                     className="inline-flex items-center gap-2.5 rounded-xl bg-white px-7 py-4 text-base font-bold text-[#1d4ed8] shadow-lg transition hover:-translate-y-0.5 hover:bg-blue-50"
                                 >
                                     <Download className="h-5 w-5" />
-                                    Download v{release.version} (.exe)
+                                    Download v{release.version} ({sizeLabel})
                                 </a>
                             ) : (
                                 <a
