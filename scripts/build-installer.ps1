@@ -1,0 +1,57 @@
+<#
+.SYNOPSIS
+  Builds the signed ChuweyDesk Windows installer for your server.
+
+.EXAMPLE
+  .\scripts\build-installer.ps1 -ServerUrl https://desk.example.com
+
+.NOTES
+  - The server address is baked into the app; every copy installed from this installer
+    connects to it. Use the HTTPS address of the server from DEPLOYMENT.md.
+  - Update signing uses the private key at %USERPROFILE%\.tauri\chuweydesk-updater.key
+    (never in the repository). If the key has a password, you are asked for it.
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$ServerUrl,
+    [string]$KeyPath = "$env:USERPROFILE\.tauri\chuweydesk-updater.key"
+)
+$ErrorActionPreference = 'Stop'
+
+$uri = [Uri]$ServerUrl
+if ($uri.Scheme -ne 'https' -or $uri.AbsolutePath -ne '/' -or $uri.Query) {
+    throw "ServerUrl must be an https:// address with no path, e.g. https://desk.example.com"
+}
+if (-not (Test-Path $KeyPath)) { throw "Update signing key not found at $KeyPath (see DEVELOPMENT.md, Releasing)." }
+
+# Fail early if the server isn't reachable: an installer pointing at a dead address
+# would install fine and then stay offline.
+try {
+    $up = Invoke-WebRequest "$($uri.GetLeftPart('Authority'))/up" -UseBasicParsing -TimeoutSec 15
+    Write-Host "Server check: $($up.StatusCode) from $($uri.Host)"
+} catch {
+    throw "Could not reach $($uri.GetLeftPart('Authority'))/up ($($_.Exception.Message)). Deploy the server first (DEPLOYMENT.md)."
+}
+
+$desktop = Join-Path $PSScriptRoot '..\apps\desktop' | Resolve-Path
+Push-Location $desktop
+try {
+    $env:CHUWEYDESK_SERVER_URL = $uri.GetLeftPart('Authority')
+    $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw $KeyPath
+    if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+        $secure = Read-Host -AsSecureString "Signing key password (press Enter if it has none)"
+        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+    }
+    pnpm tauri build
+    if ($LASTEXITCODE -ne 0) { throw "pnpm tauri build failed ($LASTEXITCODE)" }
+} finally {
+    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD, Env:CHUWEYDESK_SERVER_URL -ErrorAction SilentlyContinue
+    Pop-Location
+}
+
+$version = (Get-Content (Join-Path $desktop 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
+$installer = Join-Path $desktop "src-tauri\target\release\bundle\nsis\ChuweyDesk_${version}_x64-setup.exe"
+$hash = (Get-FileHash $installer -Algorithm SHA256).Hash
+Write-Host ""
+Write-Host "Installer : $installer"
+Write-Host "SHA-256   : $hash"
+Write-Host "Server    : $($uri.GetLeftPart('Authority'))"

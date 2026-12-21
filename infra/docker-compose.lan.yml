@@ -1,0 +1,36 @@
+# LAN test override: lets a second computer on the same network use coturn.
+# Used only for the two-computer test (TWO_COMPUTER_TEST.md); never for a deployment.
+#
+#   $env:LAN_IP = '192.168.1.20'   # this PC's address on the test network
+#   docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d coturn
+#
+# Back to the loopback-only setup:
+#   docker compose -f docker-compose.yml up -d --force-recreate coturn
+services:
+  coturn:
+    # Replaces the base command: relay addresses are advertised as the LAN address,
+    # so both computers can reach them. The abuse limits are unchanged.
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in infra/.env}
+      - --realm=chuweydesk.local
+      - --min-port=49160
+      - --max-port=49200
+      - --external-ip=${LAN_IP:?set LAN_IP to this PC's LAN address}
+      - --allow-loopback-peers
+      - --user-quota=6
+      - --total-quota=200
+      - --max-bps=2500000
+      - --no-multicast-peers
+      - --no-cli
+      - --no-tlsv1
+      - --no-tlsv1_1
+    # Added to the base file's 127.0.0.1 bindings (Compose merges port lists).
+    ports:
+      - "${LAN_IP}:3478:3478/udp"
+      - "${LAN_IP}:3478:3478/tcp"
+      - "${LAN_IP}:49160-49200:49160-49200/udp"

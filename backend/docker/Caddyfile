@@ -1,0 +1,36 @@
+# Served by FrankenPHP. SERVER_NAME is the public domain (HTTPS certificates are obtained
+# automatically from Let's Encrypt) or e.g. "localhost:8443" for a local test.
+# Clients connect directly (no proxy in front), so PHP sees their real IP for rate limits.
+{
+	frankenphp
+	email {$ACME_EMAIL:admin@localhost}
+}
+
+{$SERVER_NAME:localhost} {
+	encode zstd br gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+		-X-Powered-By
+	}
+
+	# Reverb: WebSocket connections (/app/…) and its HTTP API (/apps/…).
+	@reverb path /app/* /apps/*
+	handle @reverb {
+		reverse_proxy reverb:8080
+	}
+
+	handle {
+		root * /app/public
+		php_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

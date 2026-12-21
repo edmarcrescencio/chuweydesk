@@ -1,0 +1,74 @@
+# Local development services for the ChuweyDesk backend.
+#   docker compose -f infra/docker-compose.yml up -d
+# Host ports are offset (3316, 6389) so they don't clash with other local projects.
+# Credentials come from infra/.env (copy infra/.env.example); they are for local use only.
+name: chuweydesk
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: chuweydesk
+      MYSQL_USER: chuweydesk
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in infra/.env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in infra/.env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      - "127.0.0.1:3316:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}"]
+    ports:
+      - "127.0.0.1:6389:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # STUN/TURN for WebRTC NAT traversal and relay fallback. Credentials are short-lived
+  # HMAC tokens issued per session by the backend (coturn REST API / use-auth-secret).
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in infra/.env}
+      - --realm=chuweydesk.local
+      - --min-port=49160
+      - --max-port=49200
+      # Local development only: relay addresses are advertised as 127.0.0.1 and loopback
+      # peers are allowed, so two clients on this PC can be forced through the relay.
+      # A real deployment sets --external-ip to the server's public IP and drops these.
+      - --external-ip=127.0.0.1
+      - --allow-loopback-peers
+      # Abuse limits: a session's credentials can only open a few allocations and
+      # relay a bounded bandwidth (20 Mbit/s each), so they're useless as a general relay.
+      - --user-quota=6
+      - --total-quota=200
+      - --max-bps=2500000
+      - --no-multicast-peers
+      - --no-cli
+      - --no-tlsv1
+      - --no-tlsv1_1
+    ports:
+      - "127.0.0.1:3478:3478/udp"
+      - "127.0.0.1:3478:3478/tcp"
+      - "127.0.0.1:49160-49200:49160-49200/udp"
+
+volumes:
+  mysql-data:
