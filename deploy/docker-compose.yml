@@ -22,12 +22,14 @@ services:
   migrate:
     <<: *app
     restart: "no"
+    healthcheck:
+      disable: true
     command: ["php", "artisan", "migrate", "--force", "--no-interaction"]
 
   web:
     <<: *app
     ports:
-      - "127.0.0.1:${HTTP_PORT:-2021}:80"
+      - "${HTTP_PORT:-2021}:80"
     volumes:
       - storage:/app/storage
     depends_on:
@@ -38,6 +40,8 @@ services:
 
   reverb:
     <<: *app
+    healthcheck:
+      disable: true
     command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
     depends_on:
       migrate:
@@ -45,6 +49,8 @@ services:
 
   scheduler:
     <<: *app
+    healthcheck:
+      disable: true
     command: ["php", "artisan", "schedule:work"]
     depends_on:
       migrate:
