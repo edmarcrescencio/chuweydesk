@@ -136,6 +136,27 @@ export interface DisplayInfo {
   isPrimary: boolean;
 }
 
+export interface SavedDevice {
+  deviceId: string;
+  label: string;
+  favorite: boolean;
+  allowMouse: boolean;
+  allowKeyboard: boolean;
+  hasSavedPassword: boolean;
+  createdAt: string;
+  lastConnectedAt: string | null;
+}
+
+export interface UpsertSavedDevice {
+  deviceId: string;
+  label?: string | null;
+  favorite?: boolean | null;
+  allowMouse?: boolean | null;
+  allowKeyboard?: boolean | null;
+  password?: string | null;
+  clearPassword?: boolean;
+}
+
 export interface Settings {
   deviceName: string | null;
   theme: Theme;
@@ -174,9 +195,15 @@ export const native = {
   connectionsState: () => invoke<ConnectionsView>("connections_state"),
   onConnections: (cb: (v: ConnectionsView) => void): Promise<UnlistenFn> =>
     listen<ConnectionsView>(CONNECTIONS_EVENT, (e) => cb(e.payload)),
-  /** With `password`, asks for unattended access (the password stays on this computer). */
-  connect: (deviceId: string, mouse: boolean, keyboard: boolean, password?: string) =>
-    invoke<void>("connect_to_device", { deviceId, mouse, keyboard, password: password || null }),
+  /** With `password` or `useSavedPassword`, asks for unattended access (the password stays on this computer). */
+  connect: (deviceId: string, mouse: boolean, keyboard: boolean, password?: string, useSavedPassword?: boolean) =>
+    invoke<void>("connect_to_device", {
+      deviceId,
+      mouse,
+      keyboard,
+      password: password || null,
+      useSavedPassword: useSavedPassword ?? false,
+    }),
   unattendedState: () => invoke<UnattendedView>("unattended_state"),
   unattendedConfigure: (opts: { password: string | null; allowMouse: boolean; allowKeyboard: boolean; allowedIds: string[] }) =>
     invoke<UnattendedView>("unattended_configure", opts),
@@ -199,6 +226,10 @@ export const native = {
   viewerSignal: (sessionId: string, signal: Record<string, unknown>) => invoke<void>("viewer_signal", { sessionId, signal }),
   checkForUpdate: () => invoke<{ version: string; notes: string | null } | null>("check_for_update"),
   installUpdate: () => invoke<void>("install_update"),
+  listSavedDevices: () => invoke<SavedDevice[]>("list_saved_devices"),
+  saveDevice: (input: UpsertSavedDevice) => invoke<SavedDevice>("save_device", { input }),
+  toggleFavoriteDevice: (deviceId: string) => invoke<SavedDevice>("toggle_favorite_device", { deviceId }),
+  removeSavedDevice: (deviceId: string) => invoke<void>("remove_saved_device", { deviceId }),
   viewerMediaState: (sessionId: string, mediaState: "connected" | "reconnecting" | "failed") =>
     invoke<void>("viewer_media_state", { sessionId, mediaState }),
 };

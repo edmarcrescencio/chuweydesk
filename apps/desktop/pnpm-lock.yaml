@@ -8,6 +8,15 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/jetbrains-mono':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/plus-jakarta-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/syne':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@tauri-apps/api':
         specifier: ~2.11.1
         version: 2.11.1
@@ -50,6 +59,15 @@ importers:
         version: 5.1.2(vite@8.4.4(jiti@2.7.0))
 
 packages:
+
+  '@fontsource/jetbrains-mono@5.3.1':
+    resolution: {integrity: sha512-3OfoLKmS/+uhTMWUhJRlrzkw/1L0fFQ76nMa6KEa4XooF2vI1h8kFIf2G7LOt9GMiYnXWHBfFKwDjrpjqy/5bQ==}
+
+  '@fontsource/plus-jakarta-sans@5.3.1':
+    resolution: {integrity: sha512-69CJHuzGRXTqjLASkPMomwWcv/DBC34jMnQulLyag+2hjfFtcCg8MwRcCgquIVRPx99AZq3rqvKBDOu8a/WCaQ==}
+
+  '@fontsource/syne@5.3.1':
+    resolution: {integrity: sha512-cPhbHJ+/iyB5mf/gpiQmliBY9o+PuIfIhEo3nmTdI7Xjb54Uh+zgK4eIuRIQkWGRtAYE9QprCCAUx0WBwytd3Q==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -693,6 +711,12 @@ packages:
     hasBin: true
 
 snapshots:
+
+  '@fontsource/jetbrains-mono@5.3.1': {}
+
+  '@fontsource/plus-jakarta-sans@5.3.1': {}
+
+  '@fontsource/syne@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

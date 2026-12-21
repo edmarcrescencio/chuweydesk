@@ -106,17 +106,53 @@ pub async fn connect_to_device(
     mouse: bool,
     keyboard: bool,
     password: Option<String>,
+    use_saved_password: Option<bool>,
 ) -> AppResult<()> {
     let id = normalize_device_id(&device_id)?;
     if state.server_state.borrow().device_id.as_deref() == Some(id.as_str()) {
         return Err(AppError::Validation("That is this device's own ID.".into()));
     }
     // A password means unattended access; it stays in memory on this computer.
-    let password = password.filter(|p| !p.is_empty());
-    if password.as_ref().is_some_and(|p| p.chars().count() > crate::unattended::MAX_PASSWORD_CHARS) {
+    // When `use_saved_password` is true and no typed password was supplied, load the
+    // remembered password straight from Windows Credential Manager without exposing it to JS.
+    let typed = password.filter(|p| !p.is_empty());
+    let resolved_password = match typed {
+        Some(p) => Some(p),
+        None if use_saved_password.unwrap_or(false) => state
+            .saved_devices
+            .password_for(&id)?
+            .map(|z| z.to_string()),
+        None => None,
+    };
+    if resolved_password.as_ref().is_some_and(|p| p.chars().count() > crate::unattended::MAX_PASSWORD_CHARS) {
         return Err(AppError::Validation("That password is too long.".into()));
     }
-    manager(&state)?.connect(id, mouse, keyboard, password).await
+    state.saved_devices.touch_connected(&id);
+    manager(&state)?.connect(id, mouse, keyboard, resolved_password).await
+}
+
+// --- Saved devices & favorites -----------------------------------------------------------
+
+#[tauri::command]
+pub fn list_saved_devices(state: State<'_, AppState>) -> Vec<crate::saved_devices::SavedDevice> {
+    state.saved_devices.list()
+}
+
+#[tauri::command]
+pub fn save_device(state: State<'_, AppState>, input: crate::saved_devices::UpsertSavedDevice) -> AppResult<crate::saved_devices::SavedDevice> {
+    let saved = state.saved_devices.upsert(input)?;
+    tracing::info!(device_id = %saved.device_id, favorite = saved.favorite, has_password = saved.has_saved_password, "saved device updated");
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn toggle_favorite_device(state: State<'_, AppState>, device_id: String) -> AppResult<crate::saved_devices::SavedDevice> {
+    state.saved_devices.toggle_favorite(&device_id)
+}
+
+#[tauri::command]
+pub fn remove_saved_device(state: State<'_, AppState>, device_id: String) -> AppResult<()> {
+    state.saved_devices.remove(&device_id)
 }
 
 // --- Unattended access -------------------------------------------------------------------

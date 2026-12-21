@@ -3,41 +3,46 @@
 /* Dark mode follows a `dark` class on <html>, set from the theme preference. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design tokens. Components use these semantic names, never raw palette colors, so the
-   light and dark themes stay consistent. */
+/* Tactile Precision Studio design tokens — semantic variables shared across light & dark. */
 :root {
-  --c-bg: #f6f7f9;
+  --c-bg: #f4f6fa;
   --c-surface: #ffffff;
-  --c-surface-2: #f1f3f6;
-  --c-border: #e3e6eb;
-  --c-border-strong: #cfd4dc;
-  --c-text: #16191f;
-  --c-muted: #5d6573;
-  --c-faint: #8b93a1;
+  --c-surface-2: #edf1f7;
+  --c-surface-elevated: #ffffff;
+  --c-border: #e2e7f0;
+  --c-border-strong: #cbd3e1;
+  --c-text: #0d1321;
+  --c-muted: #525f75;
+  --c-faint: #8491a7;
   --c-accent: #2563eb;
-  --c-accent-hover: #1d4fd7;
-  --c-accent-soft: #e8efff;
-  --c-success: #16a34a;
+  --c-accent-hover: #1d4ed8;
+  --c-accent-soft: #eaf1ff;
+  --c-success: #10b981;
   --c-warning: #d97706;
   --c-danger: #dc2626;
+  --c-shadow-card: 0 1px 2px rgba(13, 19, 33, 0.04), 0 6px 20px -12px rgba(13, 19, 33, 0.09);
+  --c-shadow-popover: 0 16px 48px -12px rgba(13, 19, 33, 0.22);
   color-scheme: light;
 }
 
 .dark {
-  --c-bg: #111317;
-  --c-surface: #181b21;
-  --c-surface-2: #1f232a;
-  --c-border: #2a2f38;
-  --c-border-strong: #3a414d;
-  --c-text: #e8eaee;
-  --c-muted: #a0a7b4;
-  --c-faint: #6f7785;
-  --c-accent: #4f86f7;
-  --c-accent-hover: #6b9bff;
-  --c-accent-soft: #1b2a47;
-  --c-success: #22c55e;
+  --c-bg: #0b0e14;
+  --c-surface: #121722;
+  --c-surface-2: #19202e;
+  --c-surface-elevated: #161d2b;
+  --c-border: #232c3d;
+  --c-border-strong: #323f56;
+  --c-text: #eef2f9;
+  --c-muted: #97a4bc;
+  --c-faint: #647189;
+  --c-accent: #4f86ff;
+  --c-accent-hover: #6d9cff;
+  --c-accent-soft: rgba(79, 134, 255, 0.14);
+  --c-success: #10b981;
   --c-warning: #f59e0b;
   --c-danger: #f05252;
+  --c-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px -14px rgba(0, 0, 0, 0.55);
+  --c-shadow-popover: 0 24px 64px -16px rgba(0, 0, 0, 0.72);
   color-scheme: dark;
 }
 
@@ -45,6 +50,7 @@
   --color-bg: var(--c-bg);
   --color-surface: var(--c-surface);
   --color-surface-2: var(--c-surface-2);
+  --color-surface-elevated: var(--c-surface-elevated);
   --color-line: var(--c-border);
   --color-line-strong: var(--c-border-strong);
   --color-fg: var(--c-text);
@@ -56,8 +62,9 @@
   --color-success: var(--c-success);
   --color-warning: var(--c-warning);
   --color-danger: var(--c-danger);
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --font-display: "Syne", "Plus Jakarta Sans", sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI Variable Text", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
 }
 
 html,
@@ -73,9 +80,22 @@ body {
   font-family: var(--font-sans);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   /* Desktop app: text is not selectable unless marked so. */
   user-select: none;
   cursor: default;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.card-shadow {
+  box-shadow: var(--c-shadow-card);
+}
+
+.popover-shadow {
+  box-shadow: var(--c-shadow-popover);
 }
 
 input,
@@ -89,11 +109,58 @@ textarea,
   outline-offset: 2px;
 }
 
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-enter {
+  animation: fadeSlideUp 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+.live-dot {
+  animation: livePulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-enter,
+  .live-dot {
+    animation: none;
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 10px;
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
   background: var(--c-border-strong);
-  border-radius: 8px;
-  border: 3px solid var(--c-bg);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--c-faint);
+  border: 2px solid transparent;
+  background-clip: content-box;
 }

@@ -18,6 +18,7 @@ pub mod logging;
 pub mod notifications;
 pub mod media;
 pub mod platform;
+pub mod saved_devices;
 pub mod server;
 pub mod session;
 pub mod settings;
@@ -61,6 +62,8 @@ pub struct AppState {
     pub connections: Option<Arc<ConnectionManager>>,
     /// Unattended access settings and password verifier.
     pub unattended: Arc<unattended::UnattendedStore>,
+    /// Saved remote devices (favorites + remembered credentials in Credential Manager).
+    pub saved_devices: saved_devices::SavedDevicesStore,
 }
 
 /// Optional `CHUWEYDESK_PROFILE` (lowercase letters/digits, ≤ 16 chars) gives this process
@@ -119,6 +122,10 @@ pub fn run() {
                 &config_dir,
                 Box::new(unattended::KeyringSecret::new(profile.as_deref())),
             )?);
+            let saved_devices = saved_devices::SavedDevicesStore::open(
+                &config_dir,
+                Box::new(saved_devices::KeyringSavedPasswords::new(profile.as_deref())),
+            )?;
 
             // The main window is created here (not from config) so each profile gets its own
             // WebView2 data folder: two processes sharing one folder interfere.
@@ -277,6 +284,7 @@ pub fn run() {
                 device_name_changed,
                 connections,
                 unattended,
+                saved_devices,
             });
 
             tracing::info!("native services initialized");
@@ -307,6 +315,10 @@ pub fn run() {
             commands::viewer_pending_signals,
             commands::check_for_update,
             commands::install_update,
+            commands::list_saved_devices,
+            commands::save_device,
+            commands::toggle_favorite_device,
+            commands::remove_saved_device,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ChuweyDesk");

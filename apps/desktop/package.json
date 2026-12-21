@@ -14,6 +14,9 @@
     "test:all": "pnpm test && pnpm test:rust"
   },
   "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/syne": "^5.3.1",
     "@tauri-apps/api": "~2.11.1",
     "lucide-react": "^1.94.0",
     "react": "^19.1.0",

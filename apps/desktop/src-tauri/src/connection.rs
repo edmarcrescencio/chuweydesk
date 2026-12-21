@@ -137,8 +137,22 @@ impl Inner {
         if session.role == "target" {
             return self.apply_target_event(event, session);
         }
-        let Some(out) = self.outgoing_for(&session.session_id) else {
-            return Applied::Ignored; // not the attempt we're tracking (stale or replayed)
+        let out = match self.outgoing_for(&session.session_id) {
+            Some(o) => o,
+            None => {
+                // Unattended auto-accept can arrive over WebSocket before POST /connections
+                // finishes returning the session ID to the requester. Match the in-flight
+                // Requesting attempt by target device ID so we never drop the acceptance.
+                let matches_inflight = self.outgoing.as_ref().is_some_and(|o| {
+                    o.machine.state() == SessionState::Requesting
+                        && o.session.is_none()
+                        && session.remote_device.as_ref().is_some_and(|d| d.device_id == o.target_id)
+                });
+                if !matches_inflight {
+                    return Applied::Ignored;
+                }
+                self.outgoing.as_mut().expect("checked above")
+            }
         };
         let changed = advance_to_server_status(&mut out.machine, &session.status);
         out.session = Some(session);
@@ -208,6 +222,12 @@ impl Inner {
 fn advance_to_server_status(m: &mut SessionMachine, status: &str) -> bool {
     use SessionState::*;
     let steps: &[SessionState] = match (m.state(), status) {
+        (Requesting, "awaiting_approval") => &[AwaitingApproval],
+        (Requesting, "approved") => &[AwaitingApproval, Approved],
+        (Requesting, "rejected") => &[AwaitingApproval, Rejected],
+        (Requesting, "expired") => &[AwaitingApproval, Expired],
+        (Requesting, "cancelled") => &[AwaitingApproval, Disconnected],
+        (Requesting, "failed") => &[AwaitingApproval, Failed],
         (AwaitingApproval, "approved") => &[Approved],
         (AwaitingApproval, "rejected") => &[Rejected],
         (AwaitingApproval, "expired") => &[Expired],
@@ -248,6 +268,9 @@ pub struct ConnectionManager {
     /// Every signal forwarded for the current outgoing session, numbered, so a viewer
     /// that mounts after the offer arrived can replay what it missed.
     viewer_signals: Mutex<(u64, Vec<serde_json::Value>)>,
+    /// Signals received while `POST /connections` is still in flight (unattended auto-accept
+    /// can emit `session.offer` before the HTTP response returns the session ID).
+    early_viewer_signals: Mutex<Vec<(String, serde_json::Value)>>,
 }
 
 /// Signaling events relayed by the server (see SignalEvent in the backend).
@@ -282,6 +305,7 @@ impl ConnectionManager {
             on_new_request: Box::new(on_new_request),
             on_viewer_signal: Box::new(on_viewer_signal),
             viewer_signals: Mutex::new((0, Vec::new())),
+            early_viewer_signals: Mutex::new(Vec::new()),
         })
     }
 
@@ -367,6 +391,7 @@ impl ConnectionManager {
         if !self.step(attempt, SessionState::Requesting) {
             return Ok(()); // cancelled meanwhile
         }
+        self.early_viewer_signals.lock().expect("early signals lock").clear();
 
         match self.api.create_connection(&token, &target_id, mouse, keyboard, unattended).await {
             Ok(session) => {
@@ -378,14 +403,26 @@ impl ConnectionManager {
                         o.last_checked = Instant::now();
                         true
                     }
+                    // An early realtime event (e.g. unattended auto-accept) already attached
+                    // and advanced this session before the HTTP response finished.
+                    Some(o) if o.attempt == attempt && o.session.as_ref().is_some_and(|s| s.session_id == session_id) => true,
                     _ => false,
                 });
                 if !still_wanted {
+                    self.early_viewer_signals.lock().expect("early signals lock").clear();
                     // The user cancelled while the request was in flight: withdraw it.
                     let _ = self.api.session_action(&token, &session_id, "cancel", serde_json::json!({})).await;
+                } else {
+                    let buffered: Vec<_> = self.early_viewer_signals.lock().expect("early signals lock").drain(..).collect();
+                    for (ev, payload) in buffered {
+                        self.handle_signal(&ev, payload);
+                    }
                 }
             }
-            Err(e) => self.fail(attempt, ErrorView::from(&e)),
+            Err(e) => {
+                self.early_viewer_signals.lock().expect("early signals lock").clear();
+                self.fail(attempt, ErrorView::from(&e));
+            }
         }
         Ok(())
     }
@@ -558,6 +595,31 @@ impl ConnectionManager {
                 Decision::AskUser
             }
         };
+        let stale_or_retry = {
+            let host_running = self.host.lock().expect("host lock").is_some();
+            let mut inner = self.inner.lock().expect("connections lock");
+            if !host_running && inner.hosting.is_some() {
+                // No host task is actually running; drop the stale hosting record.
+                inner.hosting = None;
+                None
+            } else {
+                // If the same requester retries while a previous unattended attempt never
+                // reached `connected`, replace that stalled attempt instead of rejecting.
+                inner
+                    .hosting
+                    .as_ref()
+                    .filter(|h| {
+                        h.access_mode == "unattended"
+                            && h.status == "approved"
+                            && h.remote_device.as_ref().is_some_and(|d| d.device_id == requester)
+                    })
+                    .map(|h| h.session_id.clone())
+            }
+        };
+        if let Some(old_id) = stale_or_retry {
+            tracing::info!(old_session = %old_id, requester = %requester, "replacing stalled unattended attempt from same requester");
+            let _ = self.end_hosting_with(&old_id, "network_lost").await;
+        }
         let busy = self.inner.lock().expect("connections lock").hosting.is_some();
         match decision {
             Decision::Accept { .. } if busy => {
@@ -819,12 +881,33 @@ impl ConnectionManager {
 
         // Viewer side: the host's offer and candidates go to the UI.
         if self.outgoing_session_id().as_deref() != Some(session_id.as_str()) {
+            let requesting = self
+                .inner
+                .lock()
+                .expect("connections lock")
+                .outgoing
+                .as_ref()
+                .is_some_and(|o| o.machine.state() == SessionState::Requesting && o.session.is_none());
+            if requesting {
+                let mut early = self.early_viewer_signals.lock().expect("early signals lock");
+                if early.len() < 64 {
+                    early.push((event.to_string(), data));
+                    tracing::debug!(%event, "buffered early viewer signal while request is in flight");
+                }
+                return;
+            }
             tracing::debug!(%event, "signal for an unknown session ignored");
             return;
         }
         if event == "session.offer" {
             let ok = self.update(|inner| {
-                inner.outgoing.as_mut().is_some_and(|o| o.machine.transition(SessionState::Negotiating).is_ok())
+                let Some(o) = inner.outgoing.as_mut() else { return false };
+                // In unattended mode, `session.offer` can arrive over WebSocket slightly
+                // before `connection.accepted`. Receiving a valid offer proves approval.
+                if o.machine.state() == SessionState::AwaitingApproval {
+                    let _ = o.machine.transition(SessionState::Approved);
+                }
+                o.machine.transition(SessionState::Negotiating).is_ok()
             });
             if !ok {
                 tracing::warn!("ignoring an offer outside the approved state");
@@ -1055,5 +1138,30 @@ mod tests {
         assert_eq!(outgoing_state(&i), SessionState::Rejected);
         assert_eq!(i.view().incoming.len(), 1);
         assert_eq!(i.view().hosting.unwrap().session_id, "h1");
+    }
+
+    #[test]
+    fn early_unattended_accept_while_requesting_is_applied() {
+        let mut machine = SessionMachine::default();
+        machine.transition(SessionState::ResolvingDevice).unwrap();
+        machine.transition(SessionState::Requesting).unwrap();
+        let mut i = Inner {
+            outgoing: Some(Outgoing {
+                attempt: 1,
+                machine,
+                target_id: "482913075".into(),
+                session: None,
+                error: None,
+                last_checked: Instant::now(),
+                password: None,
+            }),
+            ..Default::default()
+        };
+
+        let mut accepted = session("u99", "requester", "approved");
+        accepted.access_mode = "unattended".into();
+        assert_eq!(i.apply_event("connection.accepted", accepted), Applied::Changed);
+        assert_eq!(outgoing_state(&i), SessionState::Approved);
+        assert_eq!(i.view().outgoing.unwrap().session.unwrap().session_id, "u99");
     }
 }

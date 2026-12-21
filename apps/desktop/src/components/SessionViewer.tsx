@@ -85,30 +85,60 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
   const quality = stats ? rateQuality(stats) : "unknown";
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-[#0b0d10] text-[#e8eaee]">
-      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-white/10 px-3 text-[12.5px]">
-        <Monitor className="h-4 w-4 text-white/60" />
-        <span className="truncate font-medium">{device?.deviceName ?? formatDeviceId(outgoing.targetId)}</span>
-        <span className="font-mono text-white/50">{formatDeviceId(outgoing.targetId)}</span>
-        <QualityBadge quality={quality} connected={connected} reconnecting={outgoing.state === "reconnecting"} />
-        {stats && connected && (
-          <span className="hidden font-mono text-[11.5px] text-white/55 md:inline">
-            {stats.fps ?? "–"} fps · {stats.bitrateKbps ?? "–"} kbps · {stats.rttMs ?? "–"} ms · {stats.lossPercent ?? "–"}% loss · {stats.path ?? "–"}
-            {stats.width ? ` · ${stats.width}×${stats.height}` : ""}
-            {hostStats && ` · host CPU ${hostStats.cpu}% · ${hostStats.memMb} MB · encode ${hostStats.encodeMs.toFixed(1)} ms`}
+    <div className="fixed inset-0 z-40 flex flex-col bg-[#070a10] text-[#eef2f9]">
+      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-white/10 bg-[#0d121c]/95 px-3.5 text-[12.5px] backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/8 text-blue-400">
+            <Monitor className="h-4 w-4" />
           </span>
+          <span className="truncate font-semibold">{device?.deviceName ?? formatDeviceId(outgoing.targetId)}</span>
+          <span className="hidden font-mono text-[11.5px] text-white/45 sm:inline">{formatDeviceId(outgoing.targetId)}</span>
+        </div>
+
+        <QualityBadge quality={quality} connected={connected} reconnecting={outgoing.state === "reconnecting"} />
+
+        {stats && connected && (
+          <div className="hidden items-center gap-1.5 font-mono text-[11px] text-white/65 md:flex">
+            <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5">{stats.fps ?? "–"} fps</span>
+            <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5">{stats.bitrateKbps ?? "–"} kbps</span>
+            <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5">{stats.rttMs ?? "–"} ms</span>
+            {stats.path && (
+              <span
+                className={cx(
+                  "rounded-md border px-2 py-0.5 uppercase",
+                  stats.path === "direct"
+                    ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
+                    : "border-amber-500/30 bg-amber-500/15 text-amber-300",
+                )}
+              >
+                {stats.path}
+              </span>
+            )}
+            {stats.width ? <span className="hidden text-white/45 xl:inline">{stats.width}×{stats.height}</span> : null}
+            {hostStats && (
+              <span className="hidden text-white/45 2xl:inline">
+                · CPU {hostStats.cpu}% · {hostStats.encodeMs.toFixed(1)} ms
+              </span>
+            )}
+          </div>
         )}
-        <span className="flex items-center gap-1.5 text-white/70" title={canMouse || canKeyboard ? "Click the screen, then use your mouse and keyboard" : "The other person allowed viewing only"}>
-          {canMouse || canKeyboard ? <MousePointer2 className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+
+        <span
+          className="hidden items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11.5px] text-white/75 lg:inline-flex"
+          title={canMouse || canKeyboard ? "Click the screen, then use your mouse and keyboard" : "The other person allowed viewing only"}
+        >
+          {canMouse || canKeyboard ? <MousePointer2 className="h-3.5 w-3.5 text-blue-400" /> : <Eye className="h-3.5 w-3.5 text-white/60" />}
           {canMouse && canKeyboard ? "Control" : canMouse ? "Mouse only" : canKeyboard ? "Keyboard only" : "View only"}
         </span>
-        <span className="ml-auto font-mono text-white/60">{connectedAt ? <Elapsed since={connectedAt} /> : ""}</span>
+
+        <span className="ml-auto font-mono text-[12px] text-white/55">{connectedAt ? <Elapsed since={connectedAt} /> : ""}</span>
+
         {displays.length > 1 && channel && (
           <select
             aria-label="Remote monitor"
             value={activeDisplay ?? ""}
             onChange={(e) => channel.readyState === "open" && channel.send(JSON.stringify({ t: "disp", id: e.target.value }))}
-            className="h-8 rounded border border-white/15 bg-white/5 px-2 text-[12.5px] text-white"
+            className="h-8 rounded-lg border border-white/15 bg-white/8 px-2.5 text-[12px] text-white focus:border-blue-400 focus:outline-none"
           >
             {displays.map((d) => (
               <option key={d.id} value={d.id} className="text-black">
@@ -118,15 +148,15 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
             ))}
           </select>
         )}
-        <Button variant="ghost" className="h-8 px-2 text-white/80 hover:bg-white/10 hover:text-white" onClick={() => setFit(!fit)} title={fit ? "Original size" : "Fit to window"}>
-          {fit ? <Square className="h-4 w-4" /> : <ScanLine className="h-4 w-4" />}
-          <span className="hidden lg:inline">{fit ? "Original size" : "Fit to window"}</span>
+        <Button variant="ghost" className="h-8 px-2.5 text-white/80 hover:bg-white/10 hover:text-white" onClick={() => setFit(!fit)} title={fit ? "Original size" : "Fit to window"}>
+          {fit ? <Square className="h-3.5 w-3.5" /> : <ScanLine className="h-3.5 w-3.5" />}
+          <span className="hidden lg:inline">{fit ? "1:1" : "Fit"}</span>
         </Button>
         <Button variant="ghost" className="h-8 px-2 text-white/80 hover:bg-white/10 hover:text-white" onClick={() => void toggleFullscreen()} title="Full screen">
           {fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
         </Button>
-        <Button variant="danger" className="h-8" onClick={() => void disconnect()}>
-          <PhoneOff className="h-4 w-4" /> Disconnect
+        <Button variant="danger" className="h-8 px-3 text-[12px]" onClick={() => void disconnect()}>
+          <PhoneOff className="h-3.5 w-3.5" /> Disconnect
         </Button>
       </div>
 

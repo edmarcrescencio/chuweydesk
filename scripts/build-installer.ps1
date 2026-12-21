@@ -14,7 +14,8 @@
 #>
 param(
     [string]$ServerUrl = 'https://chuweydesk.chuweydev.io',
-    [string]$KeyPath = "$env:USERPROFILE\.tauri\chuweydesk-updater.key"
+    [string]$KeyPath = "$env:USERPROFILE\.tauri\chuweydesk-updater.key",
+    [switch]$NoKeyPassword
 )
 $ErrorActionPreference = 'Stop'
 
@@ -38,7 +39,9 @@ Push-Location $desktop
 try {
     $env:CHUWEYDESK_SERVER_URL = $uri.GetLeftPart('Authority')
     $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw $KeyPath
-    if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+    if ($NoKeyPassword) {
+        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
+    } elseif (-not (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
         $secure = Read-Host -AsSecureString "Signing key password (press Enter if it has none)"
         $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
     }

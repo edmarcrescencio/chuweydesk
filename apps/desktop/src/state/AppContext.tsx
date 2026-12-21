@@ -1,11 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { native, errorMessage, subscribe, type AppInfo, type ConnectionsView, type ServerState, type ServerStatus, type Settings, type SettingsPatch } from "../lib/native";
+import {
+  native,
+  errorMessage,
+  subscribe,
+  type AppInfo,
+  type ConnectionsView,
+  type SavedDevice,
+  type ServerState,
+  type ServerStatus,
+  type Settings,
+  type SettingsPatch,
+  type UpsertSavedDevice,
+} from "../lib/native";
 
 export type { ServerStatus };
 
 interface AppContextValue {
   info: AppInfo | null;
   settings: Settings | null;
+  savedDevices: SavedDevice[];
   loadError: string | null;
   serverStatus: ServerStatus;
   /** Why the server is unreachable, when offline. */
@@ -14,6 +27,10 @@ interface AppContextValue {
   deviceId: string | null;
   connections: ConnectionsView;
   updateSettings: (patch: SettingsPatch) => Promise<Settings>;
+  saveDevice: (input: UpsertSavedDevice) => Promise<SavedDevice>;
+  toggleFavoriteDevice: (deviceId: string) => Promise<SavedDevice>;
+  removeSavedDevice: (deviceId: string) => Promise<void>;
+  refreshSavedDevices: () => Promise<void>;
   reload: () => Promise<void>;
 }
 
@@ -24,6 +41,7 @@ const EMPTY_CONNECTIONS: ConnectionsView = { outgoing: null, incoming: [], hosti
 export function AppProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [savedDevices, setSavedDevices] = useState<SavedDevice[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [server, setServer] = useState<ServerState | null>(null);
 
@@ -32,11 +50,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => subscribe(native.onServerState, native.serverState, setServer), []);
   useEffect(() => subscribe(native.onConnections, native.connectionsState, setConnections), []);
 
+  const refreshSavedDevices = useCallback(async () => {
+    const list = await native.listSavedDevices();
+    setSavedDevices(list);
+  }, []);
+
   const reload = useCallback(async () => {
     try {
-      const [i, s] = await Promise.all([native.appInfo(), native.getSettings()]);
+      const [i, s, saved] = await Promise.all([native.appInfo(), native.getSettings(), native.listSavedDevices()]);
       setInfo(i);
       setSettings(s);
+      setSavedDevices(saved);
       setLoadError(null);
     } catch (e) {
       setLoadError(errorMessage(e));
@@ -50,10 +74,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback(async (patch: SettingsPatch) => {
     const next = await native.updateSettings(patch);
     setSettings(next);
-    // The display name depends on settings, so refresh app info too.
     setInfo(await native.appInfo());
     return next;
   }, []);
+
+  const saveDevice = useCallback(
+    async (input: UpsertSavedDevice) => {
+      const saved = await native.saveDevice(input);
+      await refreshSavedDevices();
+      return saved;
+    },
+    [refreshSavedDevices],
+  );
+
+  const toggleFavoriteDevice = useCallback(
+    async (deviceId: string) => {
+      const updated = await native.toggleFavoriteDevice(deviceId);
+      await refreshSavedDevices();
+      return updated;
+    },
+    [refreshSavedDevices],
+  );
+
+  const removeSavedDevice = useCallback(
+    async (deviceId: string) => {
+      await native.removeSavedDevice(deviceId);
+      await refreshSavedDevices();
+    },
+    [refreshSavedDevices],
+  );
 
   useApplyTheme(settings?.theme ?? "system");
 
@@ -61,15 +110,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       info,
       settings,
+      savedDevices,
       loadError,
       serverStatus: server?.status ?? "connecting",
       serverMessage: server?.message ?? null,
       deviceId: server?.deviceId ?? null,
       connections,
       updateSettings,
+      saveDevice,
+      toggleFavoriteDevice,
+      removeSavedDevice,
+      refreshSavedDevices,
       reload,
     }),
-    [info, settings, loadError, server, connections, updateSettings, reload],
+    [
+      info,
+      settings,
+      savedDevices,
+      loadError,
+      server,
+      connections,
+      updateSettings,
+      saveDevice,
+      toggleFavoriteDevice,
+      removeSavedDevice,
+      refreshSavedDevices,
+      reload,
+    ],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
