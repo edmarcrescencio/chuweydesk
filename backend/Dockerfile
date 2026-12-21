@@ -1,6 +1,16 @@
-# ChuweyDesk backend image: FrankenPHP (Caddy + PHP 8.4) serves the API over HTTPS with
-# automatic certificates and proxies WebSockets to Reverb. The same image runs Reverb
-# and the scheduler. Used by deploy/docker-compose.yml.
+# ChuweyDesk backend image: builds the React landing page with Vite, then packages
+# FrankenPHP (Caddy + PHP 8.4) to serve the API, landing page, and Reverb proxy.
+# The same image runs Reverb and the scheduler. Used by deploy/docker-compose.yml.
+FROM node:22-alpine AS frontend
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY vite.config.js ./
+COPY resources ./resources
+COPY public ./public
+RUN npm run build
+
 FROM dunglas/frankenphp:1-php8.4-alpine AS base
 
 RUN install-php-extensions pdo_mysql pcntl opcache zip \
@@ -16,6 +26,7 @@ COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
 
 COPY . .
+COPY --from=frontend /app/public/build ./public/build
 RUN composer dump-autoload --no-dev --optimize --classmap-authoritative \
     && php artisan package:discover --ansi \
     && mkdir -p storage/app/private/updates storage/app/updates storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
