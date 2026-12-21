@@ -42,8 +42,8 @@ sed \
   -e "s|^REVERB_APP_KEY=.*|REVERB_APP_KEY=$(rand 16)|" \
   -e "s|^REVERB_APP_SECRET=.*|REVERB_APP_SECRET=$(rand 32)|" \
   -e "s|^REVERB_HOST=.*|REVERB_HOST=$DOMAIN|" \
-  -e "s|^CHUWEYDESK_STUN_URLS=.*|CHUWEYDESK_STUN_URLS=stun:$DOMAIN:3478|" \
-  -e "s|^CHUWEYDESK_TURN_URLS=.*|CHUWEYDESK_TURN_URLS=turn:$DOMAIN:3478?transport=udp,turn:$DOMAIN:3478?transport=tcp|" \
+  -e "s|^CHUWEYDESK_STUN_URLS=.*|CHUWEYDESK_STUN_URLS=stun:$IP:3478|" \
+  -e "s|^CHUWEYDESK_TURN_URLS=.*|CHUWEYDESK_TURN_URLS=turn:$IP:3478?transport=udp,turn:$IP:3478?transport=tcp|" \
   -e "s|^CHUWEYDESK_TURN_SECRET=.*|CHUWEYDESK_TURN_SECRET=$(rand 32)|" \
   .env.example > .env
 chmod 600 .env

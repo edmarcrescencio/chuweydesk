@@ -102,7 +102,12 @@ Check it from anywhere:
 
 ```bash
 curl https://chuweydesk.chuweydev.io/up        # expect HTTP 200
+docker compose exec web php artisan ice:check  # verifies STUN/TURN bypasses proxies & reaches coturn
 ```
+
+> **Cloudflare / CDN note:** `CHUWEYDESK_STUN_URLS` and `CHUWEYDESK_TURN_URLS` in `deploy/.env`
+> must point directly to your server's `PUBLIC_IP` (not a Cloudflare-proxied domain), because
+> HTTP/HTTPS proxies drop STUN/TURN traffic on port `3478`. `./init.sh` configures this automatically.
 
 ## 4. Build the installer for your server (Windows PC)
 

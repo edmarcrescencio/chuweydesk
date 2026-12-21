@@ -220,13 +220,19 @@ async fn run_inner(
         tracing::warn!("CHUWEYDESK_FORCE_RELAY=1: using TURN relay candidates only");
         config = config.with_ice_transport_policy(RTCIceTransportPolicy::Relay);
     }
+    // Include loopback in debug builds so a local 127.0.0.1 dev TURN server is reachable;
+    // release builds bind only 0.0.0.0:0 to avoid noisy os error 10051 logs against public IPs.
+    let udp_addrs = if cfg!(debug_assertions) {
+        vec!["0.0.0.0:0", "127.0.0.1:0"]
+    } else {
+        vec!["0.0.0.0:0"]
+    };
     let pc = PeerConnectionBuilder::new()
         .with_configuration(config.build())
         .with_media_engine(media_engine)
         .with_interceptor_registry(registry)
         .with_handler(Arc::new(Handler { tx: local_tx.clone() }))
-        // All interfaces, plus loopback so a TURN server on this machine is reachable.
-        .with_udp_addrs(vec!["0.0.0.0:0", "127.0.0.1:0"])
+        .with_udp_addrs(udp_addrs)
         .build()
         .await
         .map_err(|e| format!("peer connection: {e}"))?;
