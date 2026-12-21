@@ -123,6 +123,8 @@ enum LocalEvent {
     State(RTCPeerConnectionState),
     /// The viewer asked to share another monitor.
     SelectDisplay(String),
+    /// The viewer muted or unmuted remote system audio.
+    AudioMute(bool),
     /// The input channel opened while the viewer still has to authenticate.
     ChannelOpen,
     /// The viewer's answer to the unattended challenge.
@@ -259,6 +261,13 @@ async fn run_inner(
 
     // Remote control channel. Created before the offer so it is part of the SDP.
     let input_channel = pc.create_data_channel("input", None).await.map_err(|e| format!("input channel: {e}"))?;
+    // Unordered/unreliable audio channel for low-latency system audio (music, videos).
+    let audio_init = rtc::data_channel::RTCDataChannelInit {
+        ordered: false,
+        max_retransmits: Some(0),
+        ..Default::default()
+    };
+    let audio_channel = pc.create_data_channel("audio", Some(audio_init)).await.map_err(|e| format!("audio channel: {e}"))?;
     let gate = Arc::new(std::sync::Mutex::new(InputGate::new(permissions, display.clone())));
     // Unattended sessions start locked: no display list, no input, no capture until the
     // viewer has proved the password.
@@ -290,6 +299,9 @@ async fn run_inner(
     let mut has_remote = false;
     let mut pending: Vec<RTCIceCandidateInit> = Vec::new();
     let mut media: Option<(Pipeline, tokio::task::JoinHandle<()>)> = None;
+    #[cfg(windows)]
+    let mut audio_session: Option<(crate::platform::audio_windows::AudioCapture, tokio::task::JoinHandle<()>)> = None;
+    let mut audio_muted = false;
     let mut disconnected_since: Option<Instant> = None;
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     let mut last_stats = Instant::now();
@@ -344,6 +356,10 @@ async fn run_inner(
                             peer_connected = true;
                             if media.is_none() && authorized.load(std::sync::atomic::Ordering::SeqCst) {
                                 media = Some(start_media(&track, &sender, ssrc, Some(display.id.clone()), stream_settings).await?);
+                                #[cfg(windows)]
+                                if audio_session.is_none() {
+                                    audio_session = Some(start_audio(&audio_channel, audio_muted));
+                                }
                                 match api.mark_connected(token, session_id).await {
                                     Ok(session) => on_connected(session),
                                     Err(e) => tracing::warn!("could not report connected state: {e}"),
@@ -379,6 +395,13 @@ async fn run_inner(
                     }
                     let _ = input_channel.send_text(&serde_json::json!({ "t": "active", "id": display.id }).to_string()).await;
                 }
+                Some(LocalEvent::AudioMute(muted)) => {
+                    audio_muted = muted;
+                    #[cfg(windows)]
+                    if let Some((cap, _)) = &audio_session {
+                        cap.set_muted(muted);
+                    }
+                }
                 Some(LocalEvent::ChannelOpen) => {
                     let Some(a) = auth.as_ref() else { continue };
                     if challenge.is_some() {
@@ -413,6 +436,10 @@ async fn run_inner(
                     let _ = input_channel.send_text(&displays_hello(&displays, &display.id)).await;
                     if peer_connected && media.is_none() {
                         media = Some(start_media(&track, &sender, ssrc, Some(display.id.clone()), stream_settings).await?);
+                        #[cfg(windows)]
+                        if audio_session.is_none() {
+                            audio_session = Some(start_audio(&audio_channel, audio_muted));
+                        }
                         match api.mark_connected(token, session_id).await {
                             Ok(session) => on_connected(session),
                             Err(e) => tracing::warn!("could not report connected state: {e}"),
@@ -475,6 +502,11 @@ async fn run_inner(
         writer.abort(); // drops the frame receiver, unblocking the capture thread
         let _ = tokio::task::spawn_blocking(move || pipeline.stop()).await;
     }
+    #[cfg(windows)]
+    if let Some((mut cap, writer)) = audio_session {
+        writer.abort();
+        let _ = tokio::task::spawn_blocking(move || cap.stop()).await;
+    }
     let _ = pc.close().await;
     tracing::info!(?outcome, "host session ended");
     Ok(outcome)
@@ -511,6 +543,25 @@ async fn start_media(
     });
     tracing::info!(fps = settings.fps, "host: media started");
     Ok((pipeline, writer))
+}
+
+#[cfg(windows)]
+fn start_audio(
+    channel: &Arc<dyn webrtc::data_channel::DataChannel>,
+    initial_muted: bool,
+) -> (crate::platform::audio_windows::AudioCapture, tokio::task::JoinHandle<()>) {
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(8);
+    let capture = crate::platform::audio_windows::AudioCapture::start(tx);
+    capture.set_muted(initial_muted);
+    let dc = Arc::clone(channel);
+    let writer = tokio::spawn(async move {
+        while let Some(pkt) = rx.recv().await {
+            if let Err(e) = dc.send(bytes::BytesMut::from(pkt.as_slice())).await {
+                tracing::debug!("sending audio packet failed: {e}");
+            }
+        }
+    });
+    (capture, writer)
 }
 
 fn release_held_input(gate: &std::sync::Mutex<InputGate>) {
@@ -581,6 +632,10 @@ async fn run_input_channel(
                 };
                 if let InputMessage::SelectDisplay { id } = parsed {
                     let _ = local_tx.send(LocalEvent::SelectDisplay(id));
+                    continue;
+                }
+                if let InputMessage::AudioMute { muted } = parsed {
+                    let _ = local_tx.send(LocalEvent::AudioMute(muted));
                     continue;
                 }
                 #[cfg(windows)]

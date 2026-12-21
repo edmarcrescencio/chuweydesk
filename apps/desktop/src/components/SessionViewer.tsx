@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Eye, Loader2, Maximize, Minimize, Monitor, MousePointer2, PhoneOff, ScanLine, Square } from "lucide-react";
+import { Eye, Loader2, Maximize, Minimize, Monitor, MousePointer2, PhoneOff, ScanLine, Square, Volume2, VolumeX } from "lucide-react";
+import { RemoteAudioPlayer } from "../lib/audioPlayer";
 import { sdpFingerprint } from "../lib/unattended";
 import { errorMessage, native, type ConnectionsView, type MediaSignal } from "../lib/native";
 import { formatDeviceId } from "../lib/deviceId";
@@ -32,6 +33,29 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
   const [displays, setDisplays] = useState<RemoteDisplay[]>([]);
   const [activeDisplay, setActiveDisplay] = useState<string | null>(null);
   const [hostStats, setHostStats] = useState<{ cpu: number; memMb: number; encodeMs: number } | null>(null);
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [audioVolume, setAudioVolume] = useState(1);
+  const audioPlayerRef = useRef<RemoteAudioPlayer | null>(null);
+
+  useEffect(() => {
+    const player = new RemoteAudioPlayer();
+    audioPlayerRef.current = player;
+    return () => {
+      player.close();
+      audioPlayerRef.current = null;
+    };
+  }, [sessionId]);
+
+  useEffect(() => {
+    audioPlayerRef.current?.setMuted(audioMuted);
+    if (channel?.readyState === "open") {
+      channel.send(JSON.stringify({ t: "audio", muted: audioMuted }));
+    }
+  }, [audioMuted, channel]);
+
+  useEffect(() => {
+    audioPlayerRef.current?.setVolume(audioVolume);
+  }, [audioVolume]);
 
   // Host → viewer messages on the input channel: monitor list and active monitor. The
   // handler is attached the moment the channel appears (inside useViewerPeer), because
@@ -52,7 +76,7 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
     }
   }, []);
 
-  useViewerPeer(sessionId ?? null, setStream, setStats, setConnectedAt, setError, setChannel, onChannelMessage);
+  useViewerPeer(sessionId ?? null, setStream, setStats, setConnectedAt, setError, setChannel, onChannelMessage, audioPlayerRef);
 
   const permissions = outgoing.session?.permissions;
   const canMouse = !!permissions?.mouse;
@@ -148,6 +172,35 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
             ))}
           </select>
         )}
+        <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 py-1">
+          <button
+            type="button"
+            onClick={() => {
+              audioPlayerRef.current?.resume();
+              setAudioMuted((m) => !m);
+            }}
+            title={audioMuted ? "Unmute remote audio" : "Mute remote audio"}
+            aria-label={audioMuted ? "Unmute remote audio" : "Mute remote audio"}
+            className="flex h-6 w-6 items-center justify-center rounded text-white/80 transition-colors hover:text-white"
+          >
+            {audioMuted || audioVolume === 0 ? <VolumeX className="h-4 w-4 text-white/50" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={audioMuted ? 0 : audioVolume}
+            aria-label="Remote audio volume"
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              audioPlayerRef.current?.resume();
+              setAudioVolume(v);
+              if (v > 0 && audioMuted) setAudioMuted(false);
+            }}
+            className="hidden h-1 w-16 accent-blue-500 sm:block"
+          />
+        </div>
         <Button variant="ghost" className="h-8 px-2.5 text-white/80 hover:bg-white/10 hover:text-white" onClick={() => setFit(!fit)} title={fit ? "Original size" : "Fit to window"}>
           {fit ? <Square className="h-3.5 w-3.5" /> : <ScanLine className="h-3.5 w-3.5" />}
           <span className="hidden lg:inline">{fit ? "1:1" : "Fit"}</span>
@@ -164,6 +217,8 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
         ref={surfaceRef}
         tabIndex={0}
         aria-label="Remote screen"
+        onPointerDown={() => audioPlayerRef.current?.resume()}
+        onKeyDown={() => audioPlayerRef.current?.resume()}
         className={cx("relative min-h-0 flex-1 outline-none", fit ? "overflow-hidden" : "overflow-auto")}
       >
         <video
@@ -171,7 +226,11 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
           autoPlay
           playsInline
           muted
-          className={cx(fit ? "h-full w-full object-contain" : "max-w-none", !stream && "invisible")}
+          className={cx(
+            fit ? "h-full w-full object-contain" : "max-w-none",
+            !stream && "invisible",
+            canMouse && connected && stream && "cursor-none",
+          )}
         />
         {!connected && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-[13px] text-white/70">
@@ -329,6 +388,7 @@ function useViewerPeer(
   setError: (e: string | null) => void,
   setChannel: (c: RTCDataChannel | null) => void,
   onChannelMessage: (raw: string) => void,
+  audioPlayerRef: React.RefObject<RemoteAudioPlayer | null>,
 ) {
   useEffect(() => {
     if (!sessionId) return;
@@ -387,6 +447,16 @@ function useViewerPeer(
         pc.addTransceiver("video", { direction: "recvonly" });
         pc.ontrack = (e) => setStream(e.streams[0] ?? new MediaStream([e.track]));
         pc.ondatachannel = (e) => {
+          if (e.channel.label === "audio") {
+            const audioDc = e.channel;
+            audioDc.binaryType = "arraybuffer";
+            audioDc.onmessage = (m) => {
+              if (m.data instanceof ArrayBuffer) {
+                audioPlayerRef.current?.pushPacket(m.data);
+              }
+            };
+            return;
+          }
           if (e.channel.label !== "input") return;
           const channel = e.channel;
           channel.onmessage = (m) => {

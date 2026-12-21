@@ -53,6 +53,9 @@ pub enum InputMessage {
     /// Switch the shared display (handled by the host session, not injected).
     #[serde(rename = "disp")]
     SelectDisplay { id: String },
+    /// Viewer muted or unmuted remote audio (handled by the host session, not injected).
+    #[serde(rename = "audio")]
+    AudioMute { muted: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -127,7 +130,7 @@ impl InputGate {
     }
 
     pub fn apply(&mut self, msg: &InputMessage, out: &mut impl Injector) {
-        if matches!(msg, InputMessage::SelectDisplay { .. }) {
+        if matches!(msg, InputMessage::SelectDisplay { .. } | InputMessage::AudioMute { .. }) {
             return;
         }
         if !self.allow_rate() {
@@ -188,7 +191,7 @@ impl InputGate {
                 }
             }
             InputMessage::ReleaseAll => return self.release_all(out),
-            InputMessage::SelectDisplay { .. } => unreachable!("handled above"),
+            InputMessage::SelectDisplay { .. } | InputMessage::AudioMute { .. } => unreachable!("handled above"),
         }
         self.stats.injected += 1;
     }

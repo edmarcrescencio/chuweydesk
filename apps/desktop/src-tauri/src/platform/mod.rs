@@ -13,6 +13,8 @@ use serde::Serialize;
 use crate::error::AppResult;
 
 #[cfg(windows)]
+pub mod audio_windows;
+#[cfg(windows)]
 pub mod capture_windows;
 #[cfg(windows)]
 pub mod encoder_mf;
