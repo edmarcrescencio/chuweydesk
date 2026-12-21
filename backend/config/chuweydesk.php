@@ -67,4 +67,11 @@ return [
         'ttl' => (int) env('CHUWEYDESK_TURN_TTL', 3600),
     ],
 
+    /*
+    | Optional fallback directory of bundled release artifacts (manifest.json + installer)
+    | shipped inside the backend image. Releases published via `php artisan releases:publish`
+    | take precedence whenever their version is equal or newer.
+    */
+    'bundled_releases_path' => env('CHUWEYDESK_BUNDLED_RELEASES_PATH', base_path('releases')),
+
 ];

@@ -52,7 +52,31 @@ try {
 $version = (Get-Content (Join-Path $desktop 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
 $installer = Join-Path $desktop "src-tauri\target\release\bundle\nsis\ChuweyDesk_${version}_x64-setup.exe"
 $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
+
+# Sync the newly built installer + signature into backend/releases so Docker deploys
+# immediately serve the latest Windows installer on /download/windows.
+$releasesDir = Join-Path $PSScriptRoot '..\backend\releases'
+New-Item -ItemType Directory -Force -Path $releasesDir | Out-Null
+Get-ChildItem $releasesDir -Filter '*.exe*' | Remove-Item -Force
+$fileName = Split-Path $installer -Leaf
+Copy-Item $installer (Join-Path $releasesDir $fileName) -Force
+Copy-Item "${installer}.sig" (Join-Path $releasesDir "${fileName}.sig") -Force
+$sigText = (Get-Content -Raw "${installer}.sig").Trim()
+$manifest = @{
+    version   = $version
+    notes     = "ChuweyDesk v$version for Windows"
+    pub_date  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss+00:00')
+    platforms = @{
+        'windows-x86_64' = @{
+            file      = $fileName
+            signature = $sigText
+        }
+    }
+} | ConvertTo-Json -Depth 4
+[System.IO.File]::WriteAllText((Join-Path (Resolve-Path $releasesDir) 'manifest.json'), $manifest)
+
 Write-Host ""
 Write-Host "Installer : $installer"
+Write-Host "Bundled   : $(Join-Path (Resolve-Path $releasesDir) $fileName)"
 Write-Host "SHA-256   : $hash"
 Write-Host "Server    : $($uri.GetLeftPart('Authority'))"

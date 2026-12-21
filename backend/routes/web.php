@@ -14,7 +14,7 @@ Route::get('/', function (ReleaseRepository $releases) {
         'pub_date' => $manifest['pub_date'] ?? null,
         'file' => $windows['file'],
         'size_bytes' => filesize($path) ?: null,
-        'download_url' => route('downloads.windows'),
+        'download_url' => route('downloads.windows', [], false),
     ] : null;
 
     $serverHost = parse_url((string) config('app.url'), PHP_URL_HOST) ?: request()->getHost();

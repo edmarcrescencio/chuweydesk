@@ -50,4 +50,22 @@ class LandingDownloadTest extends TestCase
             @rmdir($tmpDir);
         }
     }
+
+    public function test_fresh_deploy_falls_back_to_bundled_windows_installer(): void
+    {
+        Storage::fake('local');
+        config()->set('chuweydesk.bundled_releases_path', base_path('releases'));
+
+        $landing = $this->get('/');
+        $landing->assertOk();
+        $props = $landing->viewData('landingProps');
+        $this->assertSame('0.8.0', $props['release']['version']);
+        $this->assertSame('ChuweyDesk_0.8.0_x64-setup.exe', $props['release']['file']);
+        $this->assertGreaterThan(1_000_000, $props['release']['size_bytes']);
+
+        $response = $this->get('/download/windows');
+        $response->assertOk();
+        $response->assertHeader('Content-Type', 'application/octet-stream');
+        $response->assertDownload('ChuweyDesk_0.8.0_x64-setup.exe');
+    }
 }
