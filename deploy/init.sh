@@ -16,6 +16,19 @@ fi
 DOMAIN=$1
 IP=$2
 EMAIL=$3
+
+case "$DOMAIN" in
+  *://*|*/*)
+    echo "error: domain must be a hostname only (e.g. desk.example.com), not a URL: $DOMAIN" >&2
+    exit 1
+    ;;
+esac
+
+if ! command -v openssl >/dev/null 2>&1; then
+  echo "error: openssl is required to generate secrets (sudo apt-get install -y openssl)" >&2
+  exit 1
+fi
+
 rand() { openssl rand -hex "$1"; }
 
 sed \
