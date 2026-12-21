@@ -25,7 +25,11 @@ pub mod unattended;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use tauri::{Emitter, Manager, UserAttentionType};
+use tauri::{
+    Emitter, Manager, UserAttentionType, WindowEvent,
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::{
@@ -70,6 +74,14 @@ fn profile_from_env() -> Option<String> {
     valid.then_some(p)
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -78,11 +90,7 @@ pub fn run() {
     // Must be the first plugin registered.
     if profile_from_env().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            show_main_window(app);
         }));
     }
     builder
@@ -105,6 +113,13 @@ pub fn run() {
             app.manage(guard);
             tracing::info!(version = env!("CARGO_PKG_VERSION"), profile = ?profile, "ChuweyDesk starting");
 
+            let identity = identity::load_or_create(&data_dir)?;
+            let settings = SettingsStore::open(&config_dir)?;
+            let unattended = Arc::new(unattended::UnattendedStore::open(
+                &config_dir,
+                Box::new(unattended::KeyringSecret::new(profile.as_deref())),
+            )?);
+
             // The main window is created here (not from config) so each profile gets its own
             // WebView2 data folder: two processes sharing one folder interfere.
             let mut window_config = app.config().app.windows.first().cloned().ok_or("missing window config")?;
@@ -115,16 +130,52 @@ pub fn run() {
             let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
                 .data_directory(webview_dir)
                 .build()?;
-            if std::env::args().any(|a| a == AUTOSTART_ARG) {
-                let _ = window.minimize();
-            }
 
-            let identity = identity::load_or_create(&data_dir)?;
-            let settings = SettingsStore::open(&config_dir)?;
-            let unattended = Arc::new(unattended::UnattendedStore::open(
-                &config_dir,
-                Box::new(unattended::KeyringSecret::new(profile.as_deref())),
-            )?);
+            // System tray icon so ChuweyDesk can keep running in the background when
+            // unattended access is enabled (and always gives an explicit Quit action).
+            let show_item = MenuItem::with_id(app, "show", "Open ChuweyDesk", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit ChuweyDesk", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let mut tray = TrayIconBuilder::with_id("main-tray")
+                .tooltip(&window_config.title)
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => show_main_window(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        show_main_window(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            // When unattended access is on, closing the window hides it to the tray
+            // instead of exiting so this computer stays reachable in the background.
+            let unattended_for_close = Arc::clone(&unattended);
+            let window_for_close = window.clone();
+            window.on_window_event(move |event| {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    if unattended_for_close.is_enabled() {
+                        api.prevent_close();
+                        let _ = window_for_close.hide();
+                        tracing::info!("window closed with unattended access enabled; continuing in background tray");
+                    }
+                }
+            });
+
+            if std::env::args().any(|a| a == AUTOSTART_ARG) {
+                if unattended.is_enabled() {
+                    let _ = window.hide();
+                } else {
+                    let _ = window.minimize();
+                }
+            }
             // Keep Windows' sign-in entry in step with the setting (e.g. after reinstall).
             if profile.is_none() {
                 commands::apply_start_at_login(app.handle(), settings.get().start_at_login);
@@ -180,9 +231,10 @@ pub fn run() {
                             let _ = emit_handle.emit(CONNECTIONS_EVENT, view);
                             notifier.on_change(view);
                         },
-                        // An incoming request must never go unnoticed: flash and raise the window.
+                        // An incoming request must never go unnoticed: show, flash and raise the window.
                         move || {
                             if let Some(w) = attention_handle.get_webview_window("main") {
+                                let _ = w.show();
                                 let _ = w.unminimize();
                                 let _ = w.request_user_attention(Some(UserAttentionType::Critical));
                             }

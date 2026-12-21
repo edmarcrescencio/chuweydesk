@@ -130,12 +130,14 @@ pub fn unattended_state(state: State<'_, AppState>) -> crate::unattended::Unatte
 /// on and replaces the current one when given.
 #[tauri::command]
 pub async fn unattended_configure(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     password: Option<String>,
     allow_mouse: bool,
     allow_keyboard: bool,
     allowed_ids: Vec<String>,
 ) -> AppResult<crate::unattended::UnattendedView> {
+    let was_enabled = state.unattended.is_enabled();
     let store = std::sync::Arc::clone(&state.unattended);
     let device_id = state.server_state.borrow().device_id.clone();
     let password = password.filter(|p| !p.is_empty()).map(zeroize::Zeroizing::new);
@@ -146,6 +148,15 @@ pub async fn unattended_configure(
     .await
     .map_err(|e| AppError::Platform(format!("saving unattended access: {e}")))??;
     tracing::info!(allow_mouse, allow_keyboard, allow_list = view.allowed_ids.len(), "unattended access turned on or changed");
+    // Ensure ChuweyDesk starts automatically at Windows sign-in when unattended access is turned on.
+    if !was_enabled && view.enabled && state.profile.is_none() && !state.settings.get().start_at_login {
+        let patch = SettingsPatch { start_at_login: Some(true), ..Default::default() };
+        if let Err(e) = state.settings.update(patch) {
+            tracing::warn!("could not enable start_at_login for unattended access: {e}");
+        } else {
+            apply_start_at_login(&app, true);
+        }
+    }
     if let Some(m) = state.connections.as_ref() {
         m.sync_unattended_flag().await;
     }

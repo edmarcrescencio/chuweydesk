@@ -138,6 +138,7 @@ export function SettingsPage() {
  * never sent anywhere (see src-tauri/src/unattended.rs).
  */
 function UnattendedPanel() {
+  const { reload } = useApp();
   const [view, setView] = useState<UnattendedView | null>(null);
   const [editing, setEditing] = useState(false);
   const [password, setPassword] = useState("");
@@ -174,6 +175,7 @@ function UnattendedPanel() {
       const v = await native.unattendedConfigure({ password: changingPassword ? password : null, allowMouse, allowKeyboard, allowedIds: ids });
       load(v);
       setEditing(false);
+      void reload();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -202,7 +204,8 @@ function UnattendedPanel() {
     <Panel title="Unattended access" aside={view && <span className={view.enabled ? "text-[12px] font-medium text-warning" : "text-[12px] text-faint"}>{view.enabled ? "On" : "Off"}</span>}>
       <div className="px-4 py-3 text-[12.5px] text-muted">
         Lets someone who knows this computer's unattended password connect <strong className="text-fg">without anyone here accepting</strong>, for example
-        to support your own computers remotely. The password is checked on this computer and never sent to the server. A banner and a
+        to support your own computers remotely. The password is checked on this computer and never sent to the server. While enabled, closing the window
+        keeps ChuweyDesk running in the system tray (right-click the tray icon to quit) and starts it at Windows sign-in. A banner and a
         notification still show every session, and you can end it at any time. After 3 wrong passwords, unattended access is blocked for 30 minutes.
       </div>
       {locked && (
