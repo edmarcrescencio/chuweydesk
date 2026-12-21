@@ -12,7 +12,7 @@ Time: about 30 minutes once you have a server and a domain.
 | | |
 |---|---|
 | A Linux server (VPS) | Ubuntu 24.04 or Debian 12, **2 vCPU, 2 GB RAM, 20 GB disk** is enough to start. It needs a public IPv4 address. Any provider works (Hetzner, DigitalOcean, Vultr, Linode, AWS Lightsail…). |
-| A domain name | e.g. `desk.example.com`. Create a DNS **A record** pointing to the server's public IP. HTTPS certificates are obtained automatically (Let's Encrypt). |
+| A domain name | `chuweydesk.chuweydev.io`. Create a DNS **A record** pointing to the server's public IP. HTTPS certificates are obtained automatically (Let's Encrypt). |
 | On the server | Docker Engine with the Compose plugin (`curl -fsSL https://get.docker.com \| sh`), and `git` or another way to copy this repository. |
 | On your Windows PC | This repository and the update-signing key at `%USERPROFILE%\.tauri\chuweydesk-updater.key` (see DEVELOPMENT.md, Releasing). |
 
@@ -43,10 +43,10 @@ MySQL and Redis are not published; they are reachable only inside Docker.
 
 ```bash
 git clone <your repository> chuweydesk && cd chuweydesk/deploy
-./init.sh desk.example.com 203.0.113.10 you@example.com
+./init.sh chuweydesk.chuweydev.io <YOUR_SERVER_PUBLIC_IP>
 ```
 
-`init.sh` writes `deploy/.env` with your domain, public IP and **fresh random secrets**
+`init.sh` writes `deploy/.env` with your domain, public IP, `HTTP_PORT=2021`, and **fresh random secrets**
 (app key, database and Redis passwords, Reverb keys, TURN secret). The file is readable
 only by you and is git-ignored. Keep it private and back it up: losing `APP_KEY` or the
 database password locks you out of the existing data.
@@ -58,20 +58,56 @@ docker compose up -d --build
 docker compose ps
 ```
 
-The `migrate` service creates the database tables and exits; `web`, `reverb` and
-`scheduler` start after it. The first start takes a few minutes (image build and
-certificate issuance).
+The `migrate` service creates the database tables and exits; `web` (listening on
+`127.0.0.1:2021`), `reverb` and `scheduler` start after it.
+
+Verify locally on the Ubuntu server first:
+
+```bash
+curl http://127.0.0.1:2021/up           # expect HTTP 200
+```
+
+Then configure your host reverse proxy (Nginx / Caddy / Cloudflare) to terminate HTTPS
+on 443 for `chuweydesk.chuweydev.io` and forward HTTP + WebSockets to `http://127.0.0.1:2021`:
+
+**Nginx example:**
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name chuweydesk.chuweydev.io;
+    # ssl_certificate / ssl_certificate_key ...
+
+    location / {
+        proxy_pass http://127.0.0.1:2021;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+**Caddy example:**
+```caddyfile
+chuweydesk.chuweydev.io {
+    reverse_proxy 127.0.0.1:2021
+}
+```
 
 Check it from anywhere:
 
 ```bash
-curl https://desk.example.com/up        # expect HTTP 200
+curl https://chuweydesk.chuweydev.io/up        # expect HTTP 200
 ```
 
 ## 4. Build the installer for your server (Windows PC)
 
 ```powershell
-.\scripts\build-installer.ps1 -ServerUrl https://desk.example.com
+.\scripts\build-installer.ps1 -ServerUrl https://chuweydesk.chuweydev.io
 ```
 
 The script refuses to build if the server doesn't answer, bakes the address into the app,

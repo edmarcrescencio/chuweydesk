@@ -18,7 +18,7 @@ RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-in
 COPY . .
 RUN composer dump-autoload --no-dev --optimize --classmap-authoritative \
     && php artisan package:discover --ansi \
-    && mkdir -p storage/app/updates storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && mkdir -p storage/app/private/updates storage/app/updates storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache \
     && rm -f /usr/bin/composer
 
@@ -26,6 +26,7 @@ COPY docker/Caddyfile /etc/frankenphp/Caddyfile
 
 # The web server needs to bind 80/443; everything else runs unprivileged.
 RUN setcap CAP_NET_BIND_SERVICE=+eip /usr/local/bin/frankenphp \
+    && mkdir -p /config/caddy /data/caddy \
     && chown -R www-data:www-data /config/caddy /data/caddy
 USER www-data
 

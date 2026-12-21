@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
 # Creates deploy/.env with fresh random secrets.
-#   ./init.sh <domain> <public-ip> <email-for-lets-encrypt>
+#   ./init.sh <domain> <public-ip>
 set -eu
 cd "$(dirname "$0")"
 
-if [ $# -ne 3 ]; then
-  echo "usage: $0 <domain> <public-ip> <email>" >&2
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+  echo "usage: $0 <domain> <public-ip>" >&2
   exit 1
 fi
 if [ -e .env ]; then
@@ -15,11 +15,10 @@ fi
 
 DOMAIN=$1
 IP=$2
-EMAIL=$3
 
 case "$DOMAIN" in
   *://*|*/*)
-    echo "error: domain must be a hostname only (e.g. desk.example.com), not a URL: $DOMAIN" >&2
+    echo "error: domain must be a hostname only (e.g. chuweydesk.chuweydev.io), not a URL: $DOMAIN" >&2
     exit 1
     ;;
 esac
@@ -34,7 +33,6 @@ rand() { openssl rand -hex "$1"; }
 sed \
   -e "s|^SERVER_NAME=.*|SERVER_NAME=$DOMAIN|" \
   -e "s|^PUBLIC_IP=.*|PUBLIC_IP=$IP|" \
-  -e "s|^ACME_EMAIL=.*|ACME_EMAIL=$EMAIL|" \
   -e "s|^APP_URL=.*|APP_URL=https://$DOMAIN|" \
   -e "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" \
   -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(rand 24)|" \

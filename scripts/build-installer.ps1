@@ -3,7 +3,8 @@
   Builds the signed ChuweyDesk Windows installer for your server.
 
 .EXAMPLE
-  .\scripts\build-installer.ps1 -ServerUrl https://desk.example.com
+  .\scripts\build-installer.ps1
+  .\scripts\build-installer.ps1 -ServerUrl https://chuweydesk.chuweydev.io
 
 .NOTES
   - The server address is baked into the app; every copy installed from this installer
@@ -12,14 +13,14 @@
     (never in the repository). If the key has a password, you are asked for it.
 #>
 param(
-    [Parameter(Mandatory = $true)][string]$ServerUrl,
+    [string]$ServerUrl = 'https://chuweydesk.chuweydev.io',
     [string]$KeyPath = "$env:USERPROFILE\.tauri\chuweydesk-updater.key"
 )
 $ErrorActionPreference = 'Stop'
 
 $uri = [Uri]$ServerUrl
 if ($uri.Scheme -ne 'https' -or $uri.AbsolutePath -ne '/' -or $uri.Query) {
-    throw "ServerUrl must be an https:// address with no path, e.g. https://desk.example.com"
+    throw "ServerUrl must be an https:// address with no path, e.g. https://chuweydesk.chuweydev.io"
 }
 if (-not (Test-Path $KeyPath)) { throw "Update signing key not found at $KeyPath (see DEVELOPMENT.md, Releasing)." }
 

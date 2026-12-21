@@ -160,7 +160,7 @@ verification. The desktop client trusts Herd's CA through the Windows certificat
    without `--features openh264` (the default).
 
 ### Build
-For your server, use `.\scripts\build-installer.ps1 -ServerUrl https://desk.example.com`
+For your server, use `.\scripts\build-installer.ps1 -ServerUrl https://chuweydesk.chuweydev.io`
 (see DEPLOYMENT.md). The manual equivalent:
 ```powershell
 cd apps/desktop

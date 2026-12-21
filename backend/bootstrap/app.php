@@ -19,6 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ['prefix' => 'api/v1', 'middleware' => ['api', 'auth:device', 'throttle:device-api']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Behind the host reverse proxy (HTTPS on 443 -> 127.0.0.1:2021): trust forwarded
+        // headers so rate limits see the real client IP and route() generates https:// URLs.
+        $middleware->trustProxies(at: '*');
         // API clients get a JSON 401, never a redirect to a login page.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/');
         // SDP must reach the peer byte-for-byte; trimming would strip its final CRLF.

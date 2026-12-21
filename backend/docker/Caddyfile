@@ -1,16 +1,14 @@
-# Served by FrankenPHP. SERVER_NAME is the public domain (HTTPS certificates are obtained
-# automatically from Let's Encrypt) or e.g. "localhost:8443" for a local test.
-# Clients connect directly (no proxy in front), so PHP sees their real IP for rate limits.
+# Served by FrankenPHP behind the host's reverse proxy (Nginx / Caddy / Cloudflare),
+# which terminates HTTPS on 443 and forwards HTTP + WebSockets to 127.0.0.1:2021.
 {
 	frankenphp
-	email {$ACME_EMAIL:admin@localhost}
+	auto_https off
 }
 
-{$SERVER_NAME:localhost} {
+:80 {
 	encode zstd br gzip
 
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"

@@ -8,6 +8,7 @@ storage/framework/cache/*
 storage/framework/sessions/*
 storage/framework/views/*
 storage/app/updates/*
+storage/app/private/updates/*
 bootstrap/cache/*.php
 tests
 .phpunit.cache
