@@ -2,10 +2,10 @@
     "platforms":  {
                       "windows-x86_64":  {
                                              "file":  "ChuweyDesk_0.8.0_x64-setup.exe",
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTc3g2SlAvNk9oWXZ3aHNLS1BXc3Q3dnp5TzRFMEh2SlZ3YmNmVkhLUENnWmI4d0V2NDd0Tm9PTThLTWlKNm80aUdEUmpSOFhOQmsvSTRnWE1KRXhwL0VzYVlmQ0ZZMWdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODcwOTk4CWZpbGU6Q2h1d2V5RGVza18wLjguMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC44LjAKUlJHajZiNDNNSzhialQydjNlbVZIUnJGNUkxdU9COUJGcTZBdlBoY3Njc3JYQnZsZkd5cmMwcG1ybmVGRlpZNWFMVkt5dWRacmdmbFJYYm9jY2MyQ2c9PQo="
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTc3g2SlAvNk9oWXJsaE4wMHBpQlp1TElPRmpsczd6RjJ2TWFFaExYaFdoTkp5S1d3TmQ4K2puR1ViTlN0TGRaSFZJUTlvK01ma2FSS2d3RmQzMUd0RS9DVytxeXBvclFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODc0NTY2CWZpbGU6Q2h1d2V5RGVza18wLjguMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC44LjAKbTlCTUJoVDV1WStwMk8yTXdwOVRWbnQzRnlUQnh3cWc1N3grVUFWdE9WNDM2bytqSTkvcDRFTCsveEF2ZldobVVUdnVUN2oyTTNGWVJITllycm50Qmc9PQo="
                                          }
                   },
-    "pub_date":  "2026-12-21T16:36:39+00:00",
+    "pub_date":  "2026-12-21T17:36:07+00:00",
     "version":  "0.8.0",
     "notes":  "ChuweyDesk v0.8.0 for Windows"
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Eye, Loader2, Maximize, Minimize, Monitor, MousePointer2, PhoneOff, ScanLine, Square, Volume2, VolumeX } from "lucide-react";
+import { Activity, Eye, Loader2, Maximize, Minimize, Monitor, MousePointer2, PhoneOff, ScanLine, Square, Volume2, VolumeX } from "lucide-react";
 import { RemoteAudioPlayer } from "../lib/audioPlayer";
 import { sdpFingerprint } from "../lib/unattended";
 import { errorMessage, native, type ConnectionsView, type MediaSignal } from "../lib/native";
@@ -35,6 +35,7 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
   const [hostStats, setHostStats] = useState<{ cpu: number; memMb: number; encodeMs: number } | null>(null);
   const [audioMuted, setAudioMuted] = useState(false);
   const [audioVolume, setAudioVolume] = useState(1);
+  const [showStats, setShowStats] = useState(false);
   const audioPlayerRef = useRef<RemoteAudioPlayer | null>(null);
 
   useEffect(() => {
@@ -121,7 +122,7 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
 
         <QualityBadge quality={quality} connected={connected} reconnecting={outgoing.state === "reconnecting"} />
 
-        {stats && connected && (
+        {stats && connected && showStats && (
           <div className="hidden items-center gap-1.5 font-mono text-[11px] text-white/65 md:flex">
             <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5">{stats.fps ?? "–"} fps</span>
             <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5">{stats.bitrateKbps ?? "–"} kbps</span>
@@ -201,6 +202,15 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
             className="hidden h-1 w-16 accent-blue-500 sm:block"
           />
         </div>
+        <Button
+          variant="ghost"
+          className={cx("hidden h-8 px-2 md:inline-flex", showStats ? "bg-white/12 text-blue-300" : "text-white/70 hover:bg-white/10 hover:text-white")}
+          onClick={() => setShowStats((s) => !s)}
+          title={showStats ? "Hide technical stats" : "Show technical stats (FPS, speed, latency)"}
+          aria-label="Toggle technical stats"
+        >
+          <Activity className="h-3.5 w-3.5" />
+        </Button>
         <Button variant="ghost" className="h-8 px-2.5 text-white/80 hover:bg-white/10 hover:text-white" onClick={() => setFit(!fit)} title={fit ? "Original size" : "Fit to window"}>
           {fit ? <Square className="h-3.5 w-3.5" /> : <ScanLine className="h-3.5 w-3.5" />}
           <span className="hidden lg:inline">{fit ? "1:1" : "Fit"}</span>

@@ -64,16 +64,15 @@ export function AboutPage() {
             <div className="flex items-start gap-3 px-4 py-3.5">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
               <div className="text-[12.5px] leading-relaxed text-muted">
-                <strong className="font-semibold text-fg">End-to-end encrypted WebRTC:</strong> Screen frames and remote
-                input travel over DTLS-SRTP directly between peers or encrypted through your TURN relay.
+                <strong className="font-semibold text-fg">End-to-end encrypted:</strong> Your screen, sound, mouse,
+                and keyboard are encrypted directly between computers — the server never sees your screen or passwords.
               </div>
             </div>
             <div className="flex items-start gap-3 px-4 py-3.5">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
               <div className="text-[12.5px] leading-relaxed text-muted">
-                <strong className="font-semibold text-fg">Always visible &amp; stoppable:</strong> Every active session
-                shows a prominent host banner with one-click termination, and unattended passwords are verified locally
-                with Argon2id.
+                <strong className="font-semibold text-fg">You're always in control:</strong> Every active session
+                shows a clear banner at the top with a one-click <strong className="font-semibold text-fg">End session</strong> button.
               </div>
             </div>
           </div>

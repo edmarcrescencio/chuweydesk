@@ -172,8 +172,9 @@ impl MfSession {
                     .find(|m| c.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(*m)).is_ok());
                 tracing::debug!(?mode, "encoder rate control mode");
                 let _ = c.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(settings.bitrate_bps));
-                // Peak = mean, so a burst of motion cannot exceed what the preset allows.
-                let _ = c.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(settings.bitrate_bps));
+                // Allow 1.5x peak burst so sudden motion / video playback stays crisp without blocking.
+                let peak_bps = settings.bitrate_bps.saturating_mul(3) / 2;
+                let _ = c.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(peak_bps));
                 let _ = c.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
                 let _ = c.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(settings.fps * settings.keyframe_secs));
             }
@@ -252,10 +253,15 @@ impl MfSession {
                 self.transform.ProcessInput(0, &sample, 0).map_err(|e| err("input", e))?;
                 self.input_credits -= 1;
                 // Give the encoder a moment to finish this frame (low-latency mode is ~1:1).
-                let wait = Instant::now() + ASYNC_OUTPUT_WAIT;
+                let start_wait = Instant::now();
+                let wait = start_wait + ASYNC_OUTPUT_WAIT;
                 while Instant::now() < wait && out.is_empty() {
                     if !self.pump_events(&mut out)? {
-                        std::thread::sleep(Duration::from_millis(1));
+                        if start_wait.elapsed() < Duration::from_millis(2) {
+                            std::thread::yield_now();
+                        } else {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
                     }
                 }
             } else {

@@ -128,7 +128,7 @@ function Dialog({ request, queued }: { request: RemoteSession; queued: number })
               {busy === "reject" ? "Declining…" : "Decline"}
             </Button>
             <Button variant="primary" onClick={() => void answer("accept")} disabled={busy !== null || secondsLeft === 0}>
-              {busy === "accept" ? "Accepting…" : "Accept"}
+              {busy === "accept" ? "Connecting…" : "Accept & Share Screen"}
             </Button>
           </div>
         </div>

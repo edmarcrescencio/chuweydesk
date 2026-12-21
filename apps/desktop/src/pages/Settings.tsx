@@ -22,10 +22,10 @@ import { formatDeviceId } from "../lib/deviceId";
 import { Badge, Button, PageHeader, Panel, Row, Select, Toggle, cx } from "../components/ui";
 
 const QUALITY: Array<{ value: QualityPreset; label: string; hint: string }> = [
-  { value: "low_bandwidth", label: "Low bandwidth", hint: "Saves data" },
-  { value: "balanced", label: "Balanced", hint: "Recommended" },
-  { value: "high_quality", label: "High quality", hint: "Sharpest text" },
-  { value: "custom", label: "Custom", hint: "Pick FPS cap" },
+  { value: "low_bandwidth", label: "Data saver", hint: "Best for slow Wi-Fi (720p)" },
+  { value: "balanced", label: "Balanced", hint: "Smooth & clear (1080p)" },
+  { value: "high_quality", label: "Ultra sharp", hint: "Up to 4K · 60 fps" },
+  { value: "custom", label: "Custom", hint: "Pick your own FPS" },
 ];
 
 const THEMES: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
@@ -277,21 +277,21 @@ function UnattendedPanel() {
 
   return (
     <Panel
-      title="Unattended access"
+      title="Unattended access (Connect with a password)"
       icon={KeyRound}
       aside={
         view && (
           <Badge tone={view.enabled ? "warning" : "neutral"}>
-            {view.enabled ? "Active · Tray Resident" : "Off"}
+            {view.enabled ? "On · Runs in background" : "Off"}
           </Badge>
         )
       }
     >
       <div className="px-4 py-3.5 text-[12.5px] leading-relaxed text-muted">
-        Lets someone who knows this computer's unattended password connect{" "}
-        <strong className="font-semibold text-fg">without anyone here accepting</strong>. The password verifier stays in
-        Windows Credential Manager and is never sent to the server. While enabled, closing the window keeps ChuweyDesk
-        running in the system tray (right-click the tray icon to quit) and starts it at Windows sign-in.
+        Connect to this computer anytime using a password —{" "}
+        <strong className="font-semibold text-fg">no one needs to click Accept</strong>. Your password is stored safely
+        by Windows and never leaves this PC. While turned on, closing the window keeps ChuweyDesk running quietly in the
+        taskbar tray (right-click the tray icon to quit) and starts it automatically when Windows signs in.
       </div>
       {locked && (
         <div className="mx-4 mb-3 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-[12.5px] font-medium text-danger">
@@ -444,7 +444,7 @@ function UpdatesPanel() {
                 ? "Downloading and verifying the update. ChuweyDesk will restart."
                 : state === "error"
                   ? message ?? "Could not check for updates."
-                  : "Updates are cryptographically verified with Minisign before installing."
+                  : "Updates are securely verified before installing."
         }
       >
         {state === "available" ? (

@@ -9,6 +9,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  HelpCircle,
   Inbox,
   KeyRound,
   Keyboard,
@@ -103,10 +104,10 @@ export function HomePage({
                   <div className="flex items-center justify-between gap-2">
                     {d.hasSavedPassword ? (
                       <Badge tone="success">
-                        <KeyRound className="h-3 w-3" /> Saved key
+                        <KeyRound className="h-3 w-3" /> Password saved
                       </Badge>
                     ) : (
-                      <Badge tone="neutral">Attended</Badge>
+                      <Badge tone="neutral">Ask first</Badge>
                     )}
                     <Button
                       variant="primary"
@@ -145,7 +146,7 @@ export function HomePage({
               <StatusBadge status={serverStatus} />
             </div>
 
-            <div className="mt-3.5 text-[12px] text-muted">Your ChuweyDesk ID</div>
+            <div className="mt-3.5 text-[12px] text-muted">Share this ID so someone can connect to you</div>
             <div className="mt-1 flex items-center justify-between gap-2">
               {deviceId ? (
                 <span className="selectable font-mono text-[26px] font-semibold tracking-[0.12em] text-fg">
@@ -159,10 +160,10 @@ export function HomePage({
                 className="h-8 px-2.5 text-[12px]"
                 onClick={copyId}
                 disabled={!deviceId}
-                aria-label="Copy ID"
+                aria-label="Copy my ID"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? "Copied" : "Copy"}
+                {copied ? "Copied!" : "Copy ID"}
               </Button>
             </div>
             {!deviceId && (
@@ -197,6 +198,29 @@ export function HomePage({
             </button>
           </div>
         </section>
+
+        <Panel title="Quick guide" icon={HelpCircle}>
+          <ol className="space-y-2.5 px-4 py-3.5 text-[12.5px] leading-relaxed text-muted">
+            <li className="flex gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-[11px] font-bold text-accent">1</span>
+              <span>
+                <strong className="font-semibold text-fg">Get help:</strong> Share your 9-digit ID above, then click <strong className="font-semibold text-fg">Accept</strong> when the request pops up.
+              </span>
+            </li>
+            <li className="flex gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-[11px] font-bold text-accent">2</span>
+              <span>
+                <strong className="font-semibold text-fg">Help someone:</strong> Enter their 9-digit ID on the left and click <strong className="font-semibold text-fg">Connect</strong>.
+              </span>
+            </li>
+            <li className="flex gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-[11px] font-bold text-accent">3</span>
+              <span>
+                <strong className="font-semibold text-fg">Access your own PCs:</strong> Set a password in Settings, then use <strong className="font-semibold text-fg">Use Password</strong> to connect anytime.
+              </span>
+            </li>
+          </ol>
+        </Panel>
 
         <Panel
           title="Incoming requests"
@@ -326,11 +350,11 @@ function ConnectPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-[22px] font-bold tracking-[-0.03em] text-fg">Remote Control</h1>
+            <h1 className="font-display text-[22px] font-bold tracking-[-0.03em] text-fg">Connect to a Computer</h1>
             <p className="mt-0.5 text-[12.5px] text-muted">
               {unattended
-                ? "Connect directly with the remote PC's unattended password — verified locally via DTLS."
-                : "Enter a 9-digit ChuweyDesk ID. The person at the remote PC approves every request."}
+                ? "Connect immediately with the other computer's password — no one needs to click Accept."
+                : "Type the 9-digit ID shown on the other computer, then click Connect."}
             </p>
           </div>
 
@@ -351,7 +375,7 @@ function ConnectPanel({
               )}
             >
               <ShieldCheck className="h-3.5 w-3.5 text-accent" />
-              Attended
+              Ask to Connect
             </button>
             <button
               type="button"
@@ -368,7 +392,7 @@ function ConnectPanel({
               )}
             >
               <KeyRound className="h-3.5 w-3.5 text-warning" />
-              Unattended
+              Use Password
             </button>
           </div>
         </div>

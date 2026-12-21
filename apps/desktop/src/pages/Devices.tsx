@@ -109,7 +109,7 @@ export function DevicesPage() {
     <>
       <PageHeader
         title="Devices"
-        description="Saved favorites with remembered unattended credentials, plus this computer's hardware profile."
+        description="Your saved favorite computers and this PC's screen setup."
         actions={
           <Button variant="primary" onClick={openNew}>
             <Plus className="h-4 w-4" />
@@ -277,7 +277,7 @@ export function DevicesPage() {
                           <KeyRound className="h-3 w-3" /> Password saved
                         </Badge>
                       ) : (
-                        <Badge tone="neutral">Attended</Badge>
+                        <Badge tone="neutral">Ask to connect</Badge>
                       )}
                     </div>
                     <div className="mt-0.5 font-mono text-[11.5px] text-muted">
@@ -337,9 +337,9 @@ export function DevicesPage() {
           {!displays && !displayError && <p className="px-4 py-6 text-center text-[12.5px] text-muted">Reading displays…</p>}
           {displays && displays.length > 0 && <MonitorMap displays={displays} />}
           {displays?.map((d) => (
-            <Row key={d.id} label={d.name} hint={`Origin (${d.x}, ${d.y})`}>
+            <Row key={d.id} label={d.name} hint={d.isPrimary ? "Main screen" : "Secondary screen"}>
               <div className="flex items-center gap-2">
-                {d.isPrimary && <Badge tone="accent">Primary</Badge>}
+                {d.isPrimary && <Badge tone="accent">Main</Badge>}
                 <span className="font-mono text-[12.5px] font-medium text-fg">
                   {d.width} × {d.height}
                 </span>
@@ -349,7 +349,7 @@ export function DevicesPage() {
         </Panel>
       </div>
       <p className="mt-4 flex items-center gap-2 font-mono text-[11.5px] text-faint">
-        <MonitorSmartphone className="h-3.5 w-3.5" /> Saved passwords are stored in Windows Credential Manager, never in plain text.
+        <MonitorSmartphone className="h-3.5 w-3.5" /> Your saved passwords are protected by Windows and never saved in plain text.
       </p>
     </>
   );

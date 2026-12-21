@@ -62,6 +62,7 @@ impl ImaState {
         code & 0x0f
     }
 
+    #[cfg(test)]
     fn decode_nibble(&mut self, code: u8) -> i16 {
         let step = STEP_TABLE[self.index as usize];
         let mut vpdiff = step >> 3;
