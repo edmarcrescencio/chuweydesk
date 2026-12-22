@@ -11,6 +11,8 @@
 //! the normal user and does not attempt to get around this. Ctrl+Alt+Del can't be
 //! injected by applications.
 
+use std::time::{Duration, Instant};
+
 use windows::Win32::UI::{
     Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
@@ -57,13 +59,26 @@ impl VirtualDesktop {
     }
 }
 
+const DESKTOP_CACHE_TTL: Duration = Duration::from_secs(2);
+
 pub struct WindowsInjector {
     desktop: VirtualDesktop,
+    desktop_refreshed: Instant,
 }
 
 impl Default for WindowsInjector {
     fn default() -> Self {
-        Self { desktop: VirtualDesktop::current() }
+        Self { desktop: VirtualDesktop::current(), desktop_refreshed: Instant::now() }
+    }
+}
+
+impl WindowsInjector {
+    fn virtual_desktop(&mut self) -> VirtualDesktop {
+        if self.desktop_refreshed.elapsed() >= DESKTOP_CACHE_TTL {
+            self.desktop = VirtualDesktop::current();
+            self.desktop_refreshed = Instant::now();
+        }
+        self.desktop
     }
 }
 
@@ -83,24 +98,31 @@ fn mouse(dx: i32, dy: i32, data: i32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
     }
 }
 
+fn button_flags(button: MouseButton, down: bool) -> MOUSE_EVENT_FLAGS {
+    match (button, down) {
+        (MouseButton::Left, true) => MOUSEEVENTF_LEFTDOWN,
+        (MouseButton::Left, false) => MOUSEEVENTF_LEFTUP,
+        (MouseButton::Middle, true) => MOUSEEVENTF_MIDDLEDOWN,
+        (MouseButton::Middle, false) => MOUSEEVENTF_MIDDLEUP,
+        (MouseButton::Right, true) => MOUSEEVENTF_RIGHTDOWN,
+        (MouseButton::Right, false) => MOUSEEVENTF_RIGHTUP,
+    }
+}
+
 impl Injector for WindowsInjector {
     fn move_to(&mut self, x: i32, y: i32) {
-        // Re-read the layout: monitors can be added, moved or rescaled during a session.
-        self.desktop = VirtualDesktop::current();
-        let (ax, ay) = self.desktop.to_absolute(x, y);
+        let (ax, ay) = self.virtual_desktop().to_absolute(x, y);
         send(&[mouse(ax, ay, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)]);
     }
 
     fn button(&mut self, button: MouseButton, down: bool) {
-        let flags = match (button, down) {
-            (MouseButton::Left, true) => MOUSEEVENTF_LEFTDOWN,
-            (MouseButton::Left, false) => MOUSEEVENTF_LEFTUP,
-            (MouseButton::Middle, true) => MOUSEEVENTF_MIDDLEDOWN,
-            (MouseButton::Middle, false) => MOUSEEVENTF_MIDDLEUP,
-            (MouseButton::Right, true) => MOUSEEVENTF_RIGHTDOWN,
-            (MouseButton::Right, false) => MOUSEEVENTF_RIGHTUP,
-        };
-        send(&[mouse(0, 0, 0, flags)]);
+        send(&[mouse(0, 0, 0, button_flags(button, down))]);
+    }
+
+    fn move_and_button(&mut self, x: i32, y: i32, button: MouseButton, down: bool) {
+        let (ax, ay) = self.virtual_desktop().to_absolute(x, y);
+        let flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK | button_flags(button, down);
+        send(&[mouse(ax, ay, 0, flags)]);
     }
 
     fn wheel(&mut self, dx: i32, dy: i32) {

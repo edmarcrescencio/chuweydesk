@@ -37,6 +37,7 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
   const [audioVolume, setAudioVolume] = useState(1);
   const [showStats, setShowStats] = useState(false);
   const audioPlayerRef = useRef<RemoteAudioPlayer | null>(null);
+  const mouseChannelRef = useRef<RTCDataChannel | null>(null);
 
   useEffect(() => {
     const player = new RemoteAudioPlayer();
@@ -77,12 +78,12 @@ export function SessionViewer({ outgoing }: { outgoing: Outgoing }) {
     }
   }, []);
 
-  useViewerPeer(sessionId ?? null, setStream, setStats, setConnectedAt, setError, setChannel, onChannelMessage, audioPlayerRef);
+  useViewerPeer(sessionId ?? null, setStream, setStats, setConnectedAt, setError, setChannel, onChannelMessage, audioPlayerRef, mouseChannelRef);
 
   const permissions = outgoing.session?.permissions;
   const canMouse = !!permissions?.mouse;
   const canKeyboard = !!permissions?.keyboard;
-  useRemoteInput(videoRef, surfaceRef, channel, canMouse, canKeyboard);
+  useRemoteInput(videoRef, surfaceRef, channel, mouseChannelRef, canMouse, canKeyboard);
 
   useEffect(() => {
     if (videoRef.current && stream) videoRef.current.srcObject = stream;
@@ -263,14 +264,16 @@ interface RemoteDisplay {
 }
 
 /**
- * Captures mouse, wheel and keyboard over the remote screen and sends them on the input
- * channel. The controlled computer enforces permissions; this only avoids sending what
- * would be refused. Pointer moves are coalesced to one per animation frame.
+ * Captures mouse, wheel and keyboard over the remote screen and sends them immediately.
+ * Pointer moves use leading-edge + 8 ms trailing coalescing over the unordered `mouse`
+ * channel (4-byte binary, zero head-of-line blocking), falling back to `input` JSON.
+ * Clicks, keys, and wheel go immediately over the reliable `input` channel.
  */
 function useRemoteInput(
   videoRef: React.RefObject<HTMLVideoElement | null>,
   surfaceRef: React.RefObject<HTMLDivElement | null>,
   channel: RTCDataChannel | null,
+  mouseChannelRef: React.RefObject<RTCDataChannel | null>,
   canMouse: boolean,
   canKeyboard: boolean,
 ) {
@@ -282,32 +285,83 @@ function useRemoteInput(
     const send = (msg: object) => {
       if (channel.readyState === "open" && channel.bufferedAmount < 256 * 1024) channel.send(JSON.stringify(msg));
     };
-    const at = (e: PointerEvent | MouseEvent, clamp = false) =>
-      (clamp ? toRemoteClamped : toRemote)(e.clientX, e.clientY, video.getBoundingClientRect(), video.videoWidth, video.videoHeight);
 
+    const movePacket = new Uint8Array(4);
+    const sendMove = (p: { x: number; y: number }) => {
+      const mouseDc = mouseChannelRef.current;
+      if (mouseDc && mouseDc.readyState === "open") {
+        if (mouseDc.bufferedAmount < 16 * 1024) {
+          movePacket[0] = (p.x >> 8) & 0xff;
+          movePacket[1] = p.x & 0xff;
+          movePacket[2] = (p.y >> 8) & 0xff;
+          movePacket[3] = p.y & 0xff;
+          mouseDc.send(movePacket);
+        }
+        return;
+      }
+      send({ t: "mv", ...p });
+    };
+
+    // Cache video bounding rect to avoid synchronous layout reflows on every pointermove.
+    let cachedRect = video.getBoundingClientRect();
+    const updateRect = () => {
+      cachedRect = video.getBoundingClientRect();
+    };
+    const ro = new ResizeObserver(updateRect);
+    ro.observe(video);
+    ro.observe(surface);
+    window.addEventListener("resize", updateRect);
+    surface.addEventListener("scroll", updateRect, { passive: true });
+
+    const at = (e: PointerEvent | MouseEvent, clamp = false) =>
+      (clamp ? toRemoteClamped : toRemote)(e.clientX, e.clientY, cachedRect, video.videoWidth, video.videoHeight);
+
+    const MOVE_INTERVAL_MS = 8; // 125 Hz cap, 0 ms leading-edge delay
+    let lastMoveSent = 0;
     let pendingMove: { x: number; y: number } | null = null;
-    let frame = 0;
+    let moveTimer: ReturnType<typeof setTimeout> | null = null;
     let buttons = 0;
-    const flush = () => {
-      frame = 0;
-      if (pendingMove) send({ t: "mv", ...pendingMove });
+
+    const cancelPendingMove = () => {
       pendingMove = null;
+      if (moveTimer !== null) {
+        clearTimeout(moveTimer);
+        moveTimer = null;
+      }
     };
 
     const onMove = (e: PointerEvent) => {
       const p = at(e, buttons !== 0);
       if (!p) return;
-      pendingMove = p;
-      if (!frame) frame = requestAnimationFrame(flush);
+      const now = performance.now();
+      const elapsed = now - lastMoveSent;
+      if (elapsed >= MOVE_INTERVAL_MS) {
+        cancelPendingMove();
+        lastMoveSent = now;
+        sendMove(p);
+      } else {
+        pendingMove = p;
+        if (moveTimer === null) {
+          moveTimer = setTimeout(() => {
+            moveTimer = null;
+            if (pendingMove) {
+              lastMoveSent = performance.now();
+              sendMove(pendingMove);
+              pendingMove = null;
+            }
+          }, MOVE_INTERVAL_MS - elapsed);
+        }
+      }
     };
     const onDown = (e: PointerEvent) => {
       surface.focus();
+      updateRect();
       const p = at(e);
       if (!p || e.button > 2) return;
       e.preventDefault();
       surface.setPointerCapture(e.pointerId);
       buttons |= 1 << e.button;
-      flush();
+      cancelPendingMove();
       send({ t: "mb", b: e.button, d: true, ...p });
     };
     const onUp = (e: PointerEvent) => {
@@ -315,7 +369,7 @@ function useRemoteInput(
       buttons &= ~(1 << e.button);
       const p = at(e, true);
       if (!p) return;
-      flush();
+      cancelPendingMove();
       send({ t: "mb", b: e.button, d: false, ...p });
     };
     const onWheel = (e: WheelEvent) => {
@@ -332,6 +386,7 @@ function useRemoteInput(
     };
     const releaseAll = () => {
       buttons = 0;
+      cancelPendingMove();
       send({ t: "rel" });
     };
     const noMenu = (e: Event) => e.preventDefault();
@@ -353,7 +408,9 @@ function useRemoteInput(
 
     return () => {
       releaseAll();
-      cancelAnimationFrame(frame);
+      ro.disconnect();
+      window.removeEventListener("resize", updateRect);
+      surface.removeEventListener("scroll", updateRect);
       surface.removeEventListener("pointermove", onMove);
       surface.removeEventListener("pointerdown", onDown);
       surface.removeEventListener("pointerup", onUp);
@@ -364,7 +421,7 @@ function useRemoteInput(
       surface.removeEventListener("blur", releaseAll);
       window.removeEventListener("blur", releaseAll);
     };
-  }, [videoRef, surfaceRef, channel, canMouse, canKeyboard]);
+  }, [videoRef, surfaceRef, channel, mouseChannelRef, canMouse, canKeyboard]);
 }
 
 function QualityBadge({ quality, connected, reconnecting }: { quality: string; connected: boolean; reconnecting: boolean }) {
@@ -399,6 +456,7 @@ function useViewerPeer(
   setChannel: (c: RTCDataChannel | null) => void,
   onChannelMessage: (raw: string) => void,
   audioPlayerRef: React.RefObject<RemoteAudioPlayer | null>,
+  mouseChannelRef: React.RefObject<RTCDataChannel | null>,
 ) {
   useEffect(() => {
     if (!sessionId) return;
@@ -455,8 +513,29 @@ function useViewerPeer(
         if (closed) return;
         pc = new RTCPeerConnection({ iceServers: ice_servers, bundlePolicy: "max-bundle", iceTransportPolicy: force_relay ? "relay" : "all" });
         pc.addTransceiver("video", { direction: "recvonly" });
-        pc.ontrack = (e) => setStream(e.streams[0] ?? new MediaStream([e.track]));
+        pc.ontrack = (e) => {
+          // Minimize Chromium/WebView2 WebRTC jitter-buffer playout delay for real-time control.
+          const receiver = e.receiver as RTCRtpReceiver & {
+            playoutDelayHint?: number;
+            jitterBufferTarget?: number | null;
+          };
+          if ("playoutDelayHint" in receiver) receiver.playoutDelayHint = 0;
+          if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 0;
+          setStream(e.streams[0] ?? new MediaStream([e.track]));
+        };
         pc.ondatachannel = (e) => {
+          if (e.channel.label === "mouse") {
+            const mouseDc = e.channel;
+            mouseDc.binaryType = "arraybuffer";
+            mouseDc.onopen = () => {
+              mouseChannelRef.current = mouseDc;
+            };
+            mouseDc.onclose = () => {
+              if (mouseChannelRef.current === mouseDc) mouseChannelRef.current = null;
+            };
+            if (mouseDc.readyState === "open") mouseChannelRef.current = mouseDc;
+            return;
+          }
           if (e.channel.label === "audio") {
             const audioDc = e.channel;
             audioDc.binaryType = "arraybuffer";
@@ -536,8 +615,9 @@ function useViewerPeer(
       closed = true;
       unlisten?.();
       clearInterval(statsTimer);
+      mouseChannelRef.current = null;
       pc?.close();
       pc = null;
     };
-  }, [sessionId, setStream, setStats, setConnectedAt, setError, setChannel, onChannelMessage]);
+  }, [sessionId, setStream, setStats, setConnectedAt, setError, setChannel, onChannelMessage, mouseChannelRef]);
 }

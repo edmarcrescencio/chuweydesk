@@ -41,7 +41,7 @@ use webrtc::{
 
 use super::{
     input::{InputGate, InputMessage},
-    pipeline::{Pipeline, StreamSettings},
+    pipeline::{InputWakeup, Pipeline, StreamSettings},
 };
 use crate::{
     platform::{DisplayInfo, DisplayProvider, NativePlatform},
@@ -259,8 +259,16 @@ async fn run_inner(
     );
     let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal>).await.map_err(|e| e.to_string())?;
 
-    // Remote control channel. Created before the offer so it is part of the SDP.
+    // Remote control channel (reliable, ordered) for discrete events: clicks, keys, wheel, auth.
     let input_channel = pc.create_data_channel("input", None).await.map_err(|e| format!("input channel: {e}"))?;
+    // Dedicated unordered/unreliable channel for pointer moves so packet loss never
+    // head-of-line blocks clicks, keystrokes, or subsequent cursor updates.
+    let mouse_init = rtc::data_channel::RTCDataChannelInit {
+        ordered: false,
+        max_retransmits: Some(0),
+        ..Default::default()
+    };
+    let mouse_channel = pc.create_data_channel("mouse", Some(mouse_init)).await.map_err(|e| format!("mouse channel: {e}"))?;
     // Unordered/unreliable audio channel for low-latency system audio (music, videos).
     let audio_init = rtc::data_channel::RTCDataChannelInit {
         ordered: false,
@@ -269,6 +277,7 @@ async fn run_inner(
     };
     let audio_channel = pc.create_data_channel("audio", Some(audio_init)).await.map_err(|e| format!("audio channel: {e}"))?;
     let gate = Arc::new(std::sync::Mutex::new(InputGate::new(permissions, display.clone())));
+    let input_wakeup = Arc::new(InputWakeup::default());
     // Unattended sessions start locked: no display list, no input, no capture until the
     // viewer has proved the password.
     let authorized = Arc::new(std::sync::atomic::AtomicBool::new(auth.is_none()));
@@ -278,6 +287,12 @@ async fn run_inner(
         displays.clone(),
         display.id.clone(),
         local_tx,
+        Arc::clone(&authorized),
+        Arc::clone(&input_wakeup),
+    ));
+    let mouse_task = tokio::spawn(run_mouse_channel(
+        Arc::clone(&mouse_channel),
+        Arc::clone(&gate),
         Arc::clone(&authorized),
     ));
     tracing::info!(mouse = permissions.mouse, keyboard = permissions.keyboard, unattended = auth.is_some(), "host: remote control permissions");
@@ -355,7 +370,7 @@ async fn run_inner(
                             disconnected_since = None;
                             peer_connected = true;
                             if media.is_none() && authorized.load(std::sync::atomic::Ordering::SeqCst) {
-                                media = Some(start_media(&track, &sender, ssrc, Some(display.id.clone()), stream_settings).await?);
+                                media = Some(start_media(&track, &sender, ssrc, Some(display.id.clone()), stream_settings, Arc::clone(&input_wakeup)).await?);
                                 #[cfg(windows)]
                                 if audio_session.is_none() {
                                     audio_session = Some(start_audio(&audio_channel, audio_muted));
@@ -388,7 +403,7 @@ async fn run_inner(
                         if let Some((mut pipeline, writer)) = media.take() {
                             writer.abort();
                             let _ = tokio::task::spawn_blocking(move || pipeline.stop()).await;
-                            media = Some(start_media(&track, &sender, ssrc, Some(next.id.clone()), stream_settings).await?);
+                            media = Some(start_media(&track, &sender, ssrc, Some(next.id.clone()), stream_settings, Arc::clone(&input_wakeup)).await?);
                         }
                         gate.lock().expect("input gate").set_display(next.clone());
                         display = next;
@@ -435,7 +450,7 @@ async fn run_inner(
                     let _ = input_channel.send_text(r#"{"t":"auth_ok"}"#).await;
                     let _ = input_channel.send_text(&displays_hello(&displays, &display.id)).await;
                     if peer_connected && media.is_none() {
-                        media = Some(start_media(&track, &sender, ssrc, Some(display.id.clone()), stream_settings).await?);
+                        media = Some(start_media(&track, &sender, ssrc, Some(display.id.clone()), stream_settings, Arc::clone(&input_wakeup)).await?);
                         #[cfg(windows)]
                         if audio_session.is_none() {
                             audio_session = Some(start_audio(&audio_channel, audio_muted));
@@ -495,6 +510,7 @@ async fn run_inner(
 
     // Workflow 5: stop input first (release anything held), then capture, then close.
     input_task.abort();
+    mouse_task.abort();
     release_held_input(&gate);
     let stats = gate.lock().expect("input gate").stats;
     tracing::info!(injected = stats.injected, denied = stats.denied, rate_limited = stats.rate_limited, invalid = stats.invalid, "host: input summary");
@@ -519,6 +535,7 @@ async fn start_media(
     ssrc: u32,
     display_id: Option<String>,
     settings: StreamSettings,
+    wakeup: Arc<InputWakeup>,
 ) -> Result<(Pipeline, tokio::task::JoinHandle<()>), String> {
     let payload_type = sender
         .get_parameters()
@@ -530,8 +547,9 @@ async fn start_media(
         .map(|c| c.payload_type)
         .ok_or("no negotiated video codec")?;
 
-    let (tx, mut rx) = mpsc::channel(2);
-    let pipeline = Pipeline::start(display_id, settings, tx);
+    // Single-slot channel keeps at most 1 encoded frame in flight for minimum latency.
+    let (tx, mut rx) = mpsc::channel(1);
+    let pipeline = Pipeline::start_with_wakeup(display_id, settings, tx, wakeup);
     let track = Arc::clone(track);
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
@@ -591,6 +609,7 @@ async fn run_input_channel(
     active: String,
     local_tx: mpsc::UnboundedSender<LocalEvent>,
     authorized: Arc<std::sync::atomic::AtomicBool>,
+    input_wakeup: Arc<InputWakeup>,
 ) {
     use webrtc::data_channel::DataChannelEvent;
     #[cfg(windows)]
@@ -638,8 +657,12 @@ async fn run_input_channel(
                     let _ = local_tx.send(LocalEvent::AudioMute(muted));
                     continue;
                 }
+                let wake = matches!(parsed, InputMessage::Button { .. } | InputMessage::Key { .. } | InputMessage::Wheel { .. });
                 #[cfg(windows)]
                 gate.lock().expect("input gate").apply(&parsed, &mut injector);
+                if wake {
+                    input_wakeup.notify();
+                }
             }
             DataChannelEvent::OnClose => {
                 #[cfg(windows)]
@@ -647,6 +670,36 @@ async fn run_input_channel(
                 tracing::info!("host: input channel closed");
                 break;
             }
+            _ => {}
+        }
+    }
+}
+
+/// Reads the unordered/unreliable `mouse` data channel for zero-stall pointer moves.
+/// Accepts compact 4-byte big-endian `[x_hi, x_lo, y_hi, y_lo]` packets (no JSON overhead).
+async fn run_mouse_channel(
+    channel: Arc<dyn webrtc::data_channel::DataChannel>,
+    gate: Arc<std::sync::Mutex<InputGate>>,
+    authorized: Arc<std::sync::atomic::AtomicBool>,
+) {
+    use webrtc::data_channel::DataChannelEvent;
+    #[cfg(windows)]
+    let mut injector = crate::platform::input_windows::WindowsInjector::default();
+
+    while let Some(event) = channel.poll().await {
+        match event {
+            DataChannelEvent::OnMessage(msg) => {
+                if !authorized.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
+                if msg.data.len() == 4 {
+                    let x = u16::from_be_bytes([msg.data[0], msg.data[1]]);
+                    let y = u16::from_be_bytes([msg.data[2], msg.data[3]]);
+                    #[cfg(windows)]
+                    gate.lock().expect("input gate").apply(&InputMessage::Move { x, y }, &mut injector);
+                }
+            }
+            DataChannelEvent::OnClose => break,
             _ => {}
         }
     }

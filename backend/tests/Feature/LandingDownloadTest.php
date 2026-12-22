@@ -56,16 +56,20 @@ class LandingDownloadTest extends TestCase
         Storage::fake('local');
         config()->set('chuweydesk.bundled_releases_path', base_path('releases'));
 
+        $manifest = json_decode((string) file_get_contents(base_path('releases/manifest.json')), true, 512, JSON_THROW_ON_ERROR);
+        $expectedVersion = $manifest['version'];
+        $expectedFile = $manifest['platforms']['windows-x86_64']['file'];
+
         $landing = $this->get('/');
         $landing->assertOk();
         $props = $landing->viewData('landingProps');
-        $this->assertSame('0.8.0', $props['release']['version']);
-        $this->assertSame('ChuweyDesk_0.8.0_x64-setup.exe', $props['release']['file']);
+        $this->assertSame($expectedVersion, $props['release']['version']);
+        $this->assertSame($expectedFile, $props['release']['file']);
         $this->assertGreaterThan(1_000_000, $props['release']['size_bytes']);
 
         $response = $this->get('/download/windows');
         $response->assertOk();
         $response->assertHeader('Content-Type', 'application/octet-stream');
-        $response->assertDownload('ChuweyDesk_0.8.0_x64-setup.exe');
+        $response->assertDownload($expectedFile);
     }
 }

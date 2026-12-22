@@ -1,6 +1,6 @@
 [package]
 name = "chuweydesk"
-version = "0.8.0"
+version = "0.9.0"
 description = "ChuweyDesk remote desktop client"
 authors = ["ChuweyDesk"]
 edition = "2024"

@@ -11,7 +11,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread::JoinHandle,
@@ -68,9 +68,37 @@ pub struct PipelineStats {
     pub encoder: std::sync::Mutex<String>,
 }
 
+/// Allows the input handler to wake the capture loop early out of frame-rate pacing
+/// so clicks, keystrokes, and scrolls show up on the viewer with minimal delay.
+#[derive(Default)]
+pub struct InputWakeup {
+    signaled: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl InputWakeup {
+    pub fn notify(&self) {
+        if let Ok(mut flag) = self.signaled.lock() {
+            *flag = true;
+            self.cv.notify_one();
+        }
+    }
+
+    fn wait_timeout(&self, dur: Duration) {
+        if let Ok(mut flag) = self.signaled.lock() {
+            if !*flag {
+                let (guard, _) = self.cv.wait_timeout(flag, dur).unwrap_or_else(|e| e.into_inner());
+                flag = guard;
+            }
+            *flag = false;
+        }
+    }
+}
+
 pub struct Pipeline {
     stop: Arc<AtomicBool>,
     keyframe: Arc<AtomicBool>,
+    wakeup: Arc<InputWakeup>,
     pub stats: Arc<PipelineStats>,
     thread: Option<JoinHandle<()>>,
 }
@@ -78,21 +106,31 @@ pub struct Pipeline {
 impl Pipeline {
     /// Starts capturing `display_id` (primary if None) and sending encoded frames to `tx`.
     pub fn start(display_id: Option<String>, settings: StreamSettings, tx: mpsc::Sender<EncodedFrame>) -> Self {
+        Self::start_with_wakeup(display_id, settings, tx, Arc::new(InputWakeup::default()))
+    }
+
+    /// Starts capturing with an external [`InputWakeup`] handle shared with the input channel.
+    pub fn start_with_wakeup(
+        display_id: Option<String>,
+        settings: StreamSettings,
+        tx: mpsc::Sender<EncodedFrame>,
+        wakeup: Arc<InputWakeup>,
+    ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let keyframe = Arc::new(AtomicBool::new(true));
         let stats = Arc::new(PipelineStats::default());
         let thread = {
-            let (stop, keyframe, stats) = (stop.clone(), keyframe.clone(), stats.clone());
+            let (stop, keyframe, stats, wakeup) = (stop.clone(), keyframe.clone(), stats.clone(), wakeup.clone());
             std::thread::Builder::new()
                 .name("chuweydesk-capture".into())
                 .spawn(move || {
-                    if let Err(e) = run(display_id.as_deref(), settings, &tx, &stop, &keyframe, &stats) {
+                    if let Err(e) = run(display_id.as_deref(), settings, &tx, &stop, &keyframe, &wakeup, &stats) {
                         tracing::error!("capture pipeline stopped: {e}");
                     }
                 })
                 .expect("spawn capture thread")
         };
-        Self { stop, keyframe, stats, thread: Some(thread) }
+        Self { stop, keyframe, wakeup, stats, thread: Some(thread) }
     }
 
     /// Asks for a keyframe on the next frame (e.g. a viewer reported picture loss).
@@ -103,6 +141,7 @@ impl Pipeline {
     /// Stops capture and waits for the thread to release the GPU and encoder.
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.wakeup.notify();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -149,6 +188,7 @@ fn run(
     tx: &mpsc::Sender<EncodedFrame>,
     stop: &AtomicBool,
     keyframe: &AtomicBool,
+    wakeup: &InputWakeup,
     stats: &PipelineStats,
 ) -> crate::error::AppResult<()> {
     use crate::platform::capture_windows::{DxgiCapturer, cursor_position};
@@ -168,7 +208,7 @@ fn run(
     while !stop.load(Ordering::Relaxed) {
         let tick = Instant::now();
         // Short AcquireNextFrame wait keeps cursor motion responsive even when the desktop is idle.
-        let timeout_ms = interval.min(Duration::from_millis(8)).as_millis().max(1) as u32;
+        let timeout_ms = interval.min(Duration::from_millis(4)).as_millis().max(1) as u32;
         let fresh = capturer.next_frame(timeout_ms)?;
         let cursor = cursor_position();
         let changed = fresh.is_some() || cursor != last_cursor;
@@ -219,9 +259,9 @@ fn run(
             break; // receiver gone: session ended
         }
 
-        // Pace to the frame rate when the desktop changes faster than we send.
+        // Pace to the frame rate, but wake immediately if remote input arrived so UI feedback is instant.
         if let Some(rest) = interval.checked_sub(tick.elapsed()) {
-            std::thread::sleep(rest);
+            wakeup.wait_timeout(rest);
         }
     }
     tracing::info!(frames = stats.frames.load(Ordering::Relaxed), "screen capture stopped");
@@ -235,6 +275,7 @@ fn run(
     _: &mpsc::Sender<EncodedFrame>,
     _: &AtomicBool,
     _: &AtomicBool,
+    _: &InputWakeup,
     _: &PipelineStats,
 ) -> crate::error::AppResult<()> {
     Err(crate::error::AppError::Unsupported("screen capture"))

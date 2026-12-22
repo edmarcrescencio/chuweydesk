@@ -71,6 +71,11 @@ pub trait Injector {
     /// Absolute position in virtual-desktop pixels.
     fn move_to(&mut self, x: i32, y: i32);
     fn button(&mut self, button: MouseButton, down: bool);
+    /// Moves to `(x, y)` and presses/releases `button` in a single atomic OS call when supported.
+    fn move_and_button(&mut self, x: i32, y: i32, button: MouseButton, down: bool) {
+        self.move_to(x, y);
+        self.button(button, down);
+    }
     fn wheel(&mut self, dx: i32, dy: i32);
     fn key(&mut self, scan: u16, extended: bool, down: bool);
 }
@@ -133,7 +138,9 @@ impl InputGate {
         if matches!(msg, InputMessage::SelectDisplay { .. } | InputMessage::AudioMute { .. }) {
             return;
         }
-        if !self.allow_rate() {
+        // Only high-frequency pointer moves are subject to the per-second rate cap;
+        // discrete clicks, keys, wheel, and release-all are never starved by move floods.
+        if matches!(msg, InputMessage::Move { .. }) && !self.allow_rate() {
             self.stats.rate_limited += 1;
             return;
         }
@@ -161,8 +168,7 @@ impl InputGate {
                     return;
                 }
                 let (px, py) = self.to_pixels(*x, *y);
-                out.move_to(px, py);
-                out.button(button, *d);
+                out.move_and_button(px, py, button, *d);
                 if *d {
                     self.buttons_down.insert(button);
                 } else {
